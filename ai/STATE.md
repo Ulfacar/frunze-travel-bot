@@ -1,3 +1,21 @@
+# 28–29.11.2026 — ВЫКАЧЕНО `63c2ca9`: тумблеры Гриши ON, уборка задач, автозакрытие (OFF), «Взять себе», ТЗ помощника
+
+- Тумблеры ON (слово Алана «4 делай»): auto_stage_on_manager_reply, panel_reports, manager_sees_direction_cases,
+  manager_can_take_colleague_dialog, reassign_moves_tasks. Проверено: актор каждого логина — своё направление,
+  team_view только на чтение.
+- Уборка задач (слово «закрывай»): `scripts/cancel_stale_tasks.py --apply` — 4175 закрыто (4172 бот + 3 admin июля),
+  бэкап `/root/backups/calendar_tasks_cleanup_20261128-172429.json`; осталось 549 активных.
+- Выкат `63c2ca9` (меню «Отчёты» — флаг терялся при обновлении кеша и не было пункта в простом режиме;
+  «Взять себе» на клиенте коллеги в чате; автозакрытие задач за тумблером `task_autoclose_on_reply_enabled` OFF).
+  Полный набор на `5005ac1`: 6834 passed / 0 failed. PROD_FUNCTIONALLY_VERIFIED: ссылка «Отчёты» у medina/ademi/admin;
+  у medina на клиенте eliza кнопка «Взять себе»; scheduler 23 jobs; run() при OFF закрывает 0.
+  Если включить автозакрытие — сразу закроется ~58 задач (замер запросом на проде).
+- Ревью автозакрытия: Claude Opus, без кросс-вендора (Codex: refresh token used — нужен `codex logout && codex login`).
+- ТЗ помощника CRM этап 1: `docs/task-crm-assistant-stage1.md` — ждёт ответов Алана (§10).
+- Онбординг туров: `docs/onboarding/kak-rabotat-v-paneli-tury.md` + скрины t*.
+- Замеры 28.11: в панели 14 дней нет действий менеджеров; Wappi оплачен до 30.11 (все три номера),
+  туровые профили authorized=False — нужен QR. Новому туровому менеджеру нужна строка в `app/core/manager_scope.py`.
+
 # 28.11.2026 — ВЫКАЧЕНО `04457a2`: меню «Сводка пилота» + весь тестовый набор зелёный
 
 - Слово Алана: «делай все и выкат тоже». `deploy_prod.sh feat/owner-answers-2026-11-05` → `04457a2`.
