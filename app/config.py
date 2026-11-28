@@ -642,6 +642,11 @@ class Settings(BaseSettings):
     # Автозадача бота «позвонить» закрывается, когда менеджер написал клиенту после её
     # создания (`app/core/task_autoclose.py`). Дефолт OFF; завал 28.11.2026: 4723 задачи.
     task_autoclose_on_reply_enabled: bool = False
+    # Помощник CRM, этап 1 (только чтение): `app/assistant/`, ТЗ docs/task-crm-assistant-stage1.md.
+    # Общий тумблер `assistant_enabled` + персональный `assistant_enabled:<логин>` (пилот).
+    assistant_enabled: bool = False
+    assistant_daily_limit: int = 100        # вопросов на человека в сутки
+    assistant_model: str = ""               # пусто → llm_model_cheap
     touch_after_days: list[int] = [1, 3, 6]   # её график: 1 день, 3 дня, 5–7 дней
     touch_funnels: list[str] = ["visa"]       # её направление; туры отдельным решением
     touch_batch_limit: int = 20               # задач за прогон (урок дожима 07.09: 818 залпом)

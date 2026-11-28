@@ -69,6 +69,10 @@ async def _load_new_look(request: Request) -> None:
            bool(settings.panel_send_unknown_status_enabled),
            bool(settings.panel_bitrix_archive_enabled),
            bool(settings.panel_pilot_summary_enabled))
+    # Помощник решается по человеку (общий тумблер + пилотный логин, свой кеш 30 с) и
+    # ДО ветки кеша вида: она выходит из функции раньше — так 28.11 терялись «Отчёты».
+    from app import assistant as _assistant
+    request.state.assistant_on = await _assistant.allowed(current_manager(request))
     if (_look_cache["key"] == key and _look_cache["new_look"] is not None
             and now - float(_look_cache["at"]) < _LOOK_TTL):
         request.state.new_look = bool(_look_cache["new_look"])
@@ -196,6 +200,7 @@ def _chrome(request: Request) -> dict:
             "pilot_summary_on": bool(getattr(request.state, "pilot_summary_on", False))
                                 and _pilot_summary_visible(manager),
             "reports_on": bool(getattr(request.state, "reports_on", False)),
+            "assistant_on": bool(getattr(request.state, "assistant_on", False)),
             "chat_redesign": bool(getattr(request.state, "chat_redesign",
                                           settings.admin_chat_redesign_enabled)),
             "workday_on": bool(getattr(request.state, "workday_on",
@@ -872,6 +877,23 @@ async def reports(request: Request, direction: str = "",
         headers={"Cache-Control": "no-store"})
 
 
+@router.post("/assistant/ask")
+async def assistant_ask(request: Request, manager: dict = Depends(require_admin)):
+    """Вопрос помощнику (этап 1, только чтение). Выключен для человека → 404."""
+    from app import assistant
+    if not await assistant.allowed(manager):
+        raise HTTPException(status_code=404, detail="not found")
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    from app.assistant.agent import ask
+    result = await ask(request, manager, str(body.get("q") or ""), body.get("history"))
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/analytics", response_class=HTMLResponse)
 async def analytics(request: Request, period: str = "all",
                     manager: dict = Depends(require_full_admin)):
@@ -1523,6 +1545,15 @@ FEATURE_FLAGS = {
                  "после её создания менеджер написал этому клиенту. Задачи, поставленные "
                  "человеком, не трогаем. Клиенту ничего не уходит."),
         "default": lambda: settings.task_autoclose_on_reply_enabled,
+        "note": lambda: "",
+    },
+    "assistant_enabled": {
+        "title": "Помощник «Спросить» в панели (только чтение)",
+        "desc": ("Окно, куда менеджер пишет вопрос обычным языком: кто ждёт ответа, что с "
+                 "клиентом, мои задачи, цифры отчёта, где что в панели. Отвечает данными "
+                 "панели с правами того, кто спросил, ничего не меняет и клиентам не пишет. "
+                 "Менеджеру нужен ещё личный тумблер assistant_enabled:<логин> (пилот)."),
+        "default": lambda: settings.assistant_enabled,
         "note": lambda: "",
     },
     "visa_touch_tasks_enabled": {

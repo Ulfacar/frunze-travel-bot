@@ -33,6 +33,9 @@ services:
       AUTO_STAGE_ON_MANAGER_REPLY_ENABLED: ${AUTO_STAGE_ON_MANAGER_REPLY_ENABLED:-false}
       AUTO_STAGE_FUNNELS: ${AUTO_STAGE_FUNNELS:-["visa"]}
       VISA_TOUCH_TASKS_ENABLED: ${VISA_TOUCH_TASKS_ENABLED:-false}
+      ASSISTANT_ENABLED: ${ASSISTANT_ENABLED:-false}
+      ASSISTANT_DAILY_LIMIT: ${ASSISTANT_DAILY_LIMIT:-100}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       # Списки — JSON-строкой, как PANEL_DIRECTION_LEADS: pydantic парсит JSON,
       # а YAML без кавычек принял бы [1,3,6] за свой список и сломал подстановку.
       TOUCH_AFTER_DAYS: '${TOUCH_AFTER_DAYS:-[1,3,6]}'
