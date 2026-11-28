@@ -347,3 +347,36 @@ def test_contrast_fixes_stay_in_place():
     assert 'html:not([data-theme="light"]) .badge.wait-hot { color: #FFB4AD; }' in boards
     calendar = (TEMPLATES / "calendar.html").read_text("utf-8")
     assert ".task.is-overdue .btn:not(.primary), .task.is-overdue .chip { background:var(--surface); }" in calendar
+
+
+# --- «Взять себе» на клиенте коллеги (ответ Гриши 2.2), 28.11.2026 ---
+# Сервер право пропускал (`_ownership_guard`, claim), а в простом режиме кнопки не было:
+# менеджер видел «Заберите клиента себе (кнопка «Взять себе»)» — и кнопки не находил.
+def _strip(page: str) -> str:
+    return re.search(r'<div class="chat-who.*?</details>', page, flags=re.S).group(0)
+
+
+def test_colleague_client_offers_take_when_the_right_is_on(monkeypatch):
+    _setup(monkeypatch); _seed(assigned_to="eliza")
+    from app.core import flags
+    asyncio.run(flags.set_flag("manager_can_take_colleague_dialog_enabled", True))
+    strip = _strip(_client().get(f"/admin/conversation/{VISA}").text)
+    assert f"/conversation/{VISA}/takeover" in strip and "Взять себе" in strip
+
+
+def test_colleague_answering_now_can_still_be_taken_with_the_right(monkeypatch):
+    _setup(monkeypatch); _seed(assigned_to="eliza", intercepted=True)
+    from app.core import flags
+    asyncio.run(flags.set_flag("manager_can_take_colleague_dialog_enabled", True))
+    strip = _strip(_client().get(f"/admin/conversation/{VISA}").text)
+    assert f"/conversation/{VISA}/takeover" in strip
+    assert f"/conversation/{VISA}/release" not in strip, "вернуть боту чужого клиента нельзя"
+
+
+def test_without_the_right_the_colleague_client_has_no_take_button(monkeypatch):
+    _setup(monkeypatch)
+    for meta in ({"assigned_to": "eliza"}, {"assigned_to": "eliza", "intercepted": True}):
+        panel_store._memory_store._conv.clear()
+        _seed(**meta)
+        strip = _strip(_client().get(f"/admin/conversation/{VISA}").text)
+        assert "/takeover" not in strip, meta

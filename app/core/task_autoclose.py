@@ -32,6 +32,7 @@ FLAG = "task_autoclose_on_reply_enabled"
 ACTOR = "system:autoclose_manager_replied"
 ACTIVE = ("planned", "rescheduled")
 BATCH_LIMIT = 500
+UNSENT = ("failed", "pending")   # реплика не ушла клиенту — контакта не было
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -60,36 +61,51 @@ def select_answered(tasks: list, last_manager_message: dict[str, datetime]) -> l
 
 
 async def run(*, sessionmaker=None) -> int:
-    """Фоновая задача планировщика. Возвращает число закрытых задач."""
+    """Фоновая задача планировщика. Возвращает число закрытых задач.
+
+    Ревью 28.11 (Claude, без кросс-вендора), учтено:
+    * условие «менеджер ответил после создания задачи» — в SQL (EXISTS) ДО лимита:
+      иначе окно навсегда занимали бы старые неотвеченные задачи;
+    * считается только реплика, которая ушла: `failed` и `pending` не закрывают задачу
+      (мёртвый канал — менеджер «ответил», а клиент ничего не получил);
+    * строки берутся под `FOR UPDATE SKIP LOCKED` (Postgres; SQLite игнорирует), статус
+      перепроверяется — ручное действие менеджера в ту же секунду не перезаписывается;
+    * сбой одной задачи не откатывает остальные.
+    """
     from app.core import flags
     if not await flags.get_flag(FLAG, settings.task_autoclose_on_reply_enabled):
         return 0
-    from sqlalchemy import func, select
+    from sqlalchemy import and_, exists, select
     from app.domain.calendar_tasks import CalendarTaskService
     from app.domain.models import CalendarTask
     from app.integrations.crm.db import ConvMessage, Conversation
     if sessionmaker is None:
         from app.integrations.crm.db import get_sessionmaker
         sessionmaker = get_sessionmaker()
+    replied = exists().where(and_(
+        Conversation.user_id == CalendarTask.user_id,
+        ConvMessage.conversation_id == Conversation.id,
+        ConvMessage.sender == "manager",
+        ConvMessage.status.notin_(UNSENT),
+        ConvMessage.created_at > CalendarTask.created_at))
     closed = 0
     async with sessionmaker() as session:
-        tasks = (await session.scalars(select(CalendarTask).where(
+        ids = (await session.scalars(select(CalendarTask.id).where(
             CalendarTask.status.in_(ACTIVE), CalendarTask.created_by == "bot",
-            CalendarTask.kind == "call", CalendarTask.user_id != "")
-            .order_by(CalendarTask.id).limit(BATCH_LIMIT * 4))).all()
-        if not tasks:
-            return 0
-        user_ids = sorted({t.user_id for t in tasks})
-        rows = (await session.execute(
-            select(Conversation.user_id, func.max(ConvMessage.created_at))
-            .join(ConvMessage, ConvMessage.conversation_id == Conversation.id)
-            .where(Conversation.user_id.in_(user_ids), ConvMessage.sender == "manager")
-            .group_by(Conversation.user_id))).all()
-        last = {str(u): at for u, at in rows if at is not None}
-        for task in select_answered(tasks, last)[:BATCH_LIMIT]:
-            await CalendarTaskService.complete(session, task, actor=ACTOR)
-            closed += 1
-        await session.commit()
+            CalendarTask.kind == "call", CalendarTask.user_id != "", replied)
+            .order_by(CalendarTask.id.desc()).limit(BATCH_LIMIT))).all()
+    for task_id in ids:
+        try:
+            async with sessionmaker() as session:
+                task = (await session.scalars(select(CalendarTask).where(
+                    CalendarTask.id == task_id).with_for_update(skip_locked=True))).first()
+                if task is None or task.status not in ACTIVE:
+                    continue
+                await CalendarTaskService.complete(session, task, actor=ACTOR)
+                await session.commit()
+                closed += 1
+        except Exception:  # noqa: BLE001 — одна задача не должна держать остальные
+            log.warning("task autoclose failed task_id=%s", task_id, exc_info=True)
     if closed:
         log.info("task autoclose: closed=%d (manager replied)", closed)
     return closed

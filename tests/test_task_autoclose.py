@@ -88,18 +88,22 @@ async def _seed(sm):
         for name, uid, by in (("answered", "getvisa:996700001", "bot"),
                               ("silent", "getvisa:996700002", "bot"),
                               ("human", "getvisa:996700003", "medina"),
-                              ("client_only", "getvisa:996700004", "bot")):
+                              ("client_only", "getvisa:996700004", "bot"),
+                              ("failed_send", "getvisa:996700005", "bot"),
+                              ("replied_before", "getvisa:996700006", "bot")):
             t = await CalendarTaskService.create(
                 s, manager_id="medina", direction="visa", kind="call",
                 scheduled_date=date(2026, 11, 20), contact_id=c.id, user_id=uid,
                 comment="Автозадача: перезвонить по ночной заявке", created_by=by)
             t.created_at = T0
             ids[name] = t.id
-        for uid, sender in (("getvisa:996700001", "manager"), ("getvisa:996700003", "manager"),
-                            ("getvisa:996700004", "client")):
+        for uid, sender, status, shift in (
+                ("getvisa:996700001", "manager", "sent", 1), ("getvisa:996700003", "manager", "sent", 1),
+                ("getvisa:996700004", "client", "", 1), ("getvisa:996700005", "manager", "failed", 1),
+                ("getvisa:996700006", "manager", "sent", -1)):
             conv = Conversation(user_id=uid); s.add(conv); await s.flush()
-            s.add(ConvMessage(conversation_id=conv.id, sender=sender, text="…",
-                              created_at=T0 + timedelta(hours=1)))
+            s.add(ConvMessage(conversation_id=conv.id, sender=sender, text="…", status=status,
+                              created_at=T0 + timedelta(hours=shift)))
         await s.commit()
     return ids
 
@@ -121,10 +125,23 @@ def test_the_job_closes_only_answered_bot_tasks_and_leaves_a_trace():
         async with sm() as s:
             status = {k: (await s.get(CalendarTask, v)).status for k, v in ids.items()}
             assert status == {"answered": "completed", "silent": "planned",
-                              "human": "planned", "client_only": "planned"}
+                              "human": "planned", "client_only": "planned",
+                              "failed_send": "planned", "replied_before": "planned"}
             ev = (await s.scalars(select(CalendarTaskEvent).where(
                 CalendarTaskEvent.task_id == ids["answered"],
                 CalendarTaskEvent.event == "completed"))).one()
             assert ev.actor == task_autoclose.ACTOR
         assert await task_autoclose.run(sessionmaker=sm) == 0      # повтор ничего не делает
+    _run(scenario)
+
+
+def test_old_unanswered_tasks_do_not_block_new_ones(monkeypatch):
+    """Ревью 28.11: окно выборки не должно забиваться старыми неотвеченными задачами."""
+    async def scenario(sm):
+        ids = await _seed(sm)
+        monkeypatch.setattr(task_autoclose, "BATCH_LIMIT", 1)
+        await flags.set_flag(task_autoclose.FLAG, True)
+        assert await task_autoclose.run(sessionmaker=sm) == 1
+        async with sm() as s:
+            assert (await s.get(CalendarTask, ids["answered"])).status == "completed"
     _run(scenario)

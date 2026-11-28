@@ -2590,6 +2590,10 @@ async def _render_conversation(user_id: str, request: Request, manager: dict, *,
     # Sprint 2: полный админ видит контрол «Переназначить» (список логинов менеджеров).
     is_full_admin = _manager_bot_scope(manager) is None
     reassign_targets = _reassign_targets(conv) if is_full_admin else []
+    # Ответ Гриши 2.2: менеджер может забрать клиента коллеги. Сервер это пропускал
+    # (`_ownership_guard`, действие claim), а кнопки в простом режиме не было — 28.11.2026.
+    from app.core.live_authz import take_colleague_enabled
+    can_take_colleague = bool(busy_by) and not is_full_admin and await take_colleague_enabled()
     return templates.TemplateResponse(request, "_conversation.html", {
         "c": conv,
         "media_view_on": await _media_flag("panel_media_view_enabled"),
@@ -2602,6 +2606,7 @@ async def _render_conversation(user_id: str, request: Request, manager: dict, *,
         "busy_by": busy_by,
         "notice": notice,
         "is_full_admin": is_full_admin,
+        "can_take_colleague": can_take_colleague,
         "reassign_targets": reassign_targets,
         "outcomes": OUTCOMES,
         "lost_reasons": LOST_REASONS,

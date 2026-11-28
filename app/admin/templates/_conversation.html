@@ -153,7 +153,7 @@
     {% if c.intercepted and (not c.assigned_to or c.assigned_to == manager.login or is_full_admin) %}
     <button type="button" class="chat-who-btn" hx-post="/admin/conversation/{{ c.user_id }}/release" hx-target="#chat" hx-swap="innerHTML"
             title="Бот снова будет отвечать этому клиенту">{{ chat_icon('return') }}Вернуть боту</button>
-    {% elif not c.intercepted and (not busy_by or is_full_admin) %}
+    {% elif (not c.intercepted and (not busy_by or is_full_admin)) or can_take_colleague|default(false) %}
     {#- Ревью 30.10: админ на закреплённом, но не перехваченном диалоге не видел ни «Взять
         себе», ни «Перехватить». Права те же, что на базе: админ перехватывает, менеджер
         чужого клиента — нет (кнопки нет, сервер решает в `_ownership_guard`). -#}
