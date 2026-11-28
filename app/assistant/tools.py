@@ -57,8 +57,13 @@ async def waiting_clients(request: Request, manager: dict, args: dict) -> dict:
     # Тот же порядок, что на «Главной» (ревью 28.11): иначе брошенные лиды снова наверху.
     ranked = _focus_sorted(models, fresh_first=await _media_flag("panel_fresh_first_enabled"))
     limit = max(1, min(int(args.get("limit") or MAX_LIST), MAX_LIST))
-    fresh = sum(1 for m in ranked if (m.get("last_min") or 0) < 24 * 60)
-    return {"ждут_меньше_суток": fresh, "всего_ждут": len(ranked), "показано": [_row(m) for m in ranked[:limit]],
+    # Замер 29.11: одним списком с общим счётом модель называла «свежими» тех, кто ждёт
+    # двое суток. Отдаём два списка — перепутать нечего.
+    fresh = [m for m in ranked if (m.get("last_min") or 0) < 24 * 60]
+    old = [m for m in ranked if (m.get("last_min") or 0) >= 24 * 60]
+    return {"ждут_меньше_суток": len(fresh), "ждут_дольше_суток": len(old),
+            "свежие": [_row(m) for m in fresh[:limit]],
+            "давние_первые": [_row(m) for m in old[:3]],
             "экран": "/admin/focus"}
 
 
@@ -172,6 +177,9 @@ async def knowledge(request: Request, manager: dict, args: dict) -> dict:
     if topic == "tours":
         return {"источник": "база знаний туров (app/agent/prompts/knowledge.py)", "текст": TOURS_FAQ}
     return {"источник": "прайс и база знаний виз (branding.py, knowledge.py)",
+            # Замер 29.11: правило в промпте Haiku пропускал — кладём его рядом с цифрами.
+            "правило": ("Перечисли строки прайса как есть. НЕ складывай в «итого», НЕ упоминай "
+                        "депозит и суммы на счёте, НЕ обещай выдачу."),
             "прайс_услуг": VISA_SERVICE_PRICES, "текст": VISA_FAQ}
 
 

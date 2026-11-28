@@ -110,7 +110,7 @@ def test_every_tool_respects_the_direction(login, own, foreign):
     from app.assistant import tools
     m = _mgr(login)
     outputs = {}
-    for name in ("waiting_clients", "find_client", "my_tasks", "where_is", "knowledge"):
+    for name in ("waiting_clients", "find_client", "my_tasks", "where_is", "knowledge", "report_numbers"):
         outputs[name] = asyncio.run(tools.call(name, _req(), m, {"query": "Асель"}))
     outputs["client_summary_own"] = asyncio.run(tools.call("client_summary", _req(), m, {"id": own}))
     outputs["client_summary_foreign"] = asyncio.run(
