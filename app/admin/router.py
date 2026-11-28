@@ -132,6 +132,7 @@ async def _load_new_look(request: Request) -> None:
         send_unknown_on = False
         bitrix_archive_on = False
         pilot_summary_on = False
+        reports_on = False
     request.state.new_look = bool(new_look)
     request.state.focus_on = bool(focus_on)
     request.state.chat_redesign = bool(chat_redesign)
@@ -143,6 +144,9 @@ async def _load_new_look(request: Request) -> None:
     request.state.send_unknown_on = bool(send_unknown_on)
     request.state.bitrix_archive_on = bool(bitrix_archive_on)
     request.state.pilot_summary_on = bool(pilot_summary_on)
+    # 28.11.2026: без этой строки «Отчёты» пропадали из меню на каждом запросе, который
+    # обновлял кеш, — видны были только запросы из кеша.
+    request.state.reports_on = bool(reports_on)
 
 
 router = APIRouter(prefix="/admin", tags=["admin"],

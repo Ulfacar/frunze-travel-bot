@@ -58,6 +58,36 @@ def test_the_page_opens_with_the_flag_on():
     assert "Новые лиды" in resp.text
 
 
+@pytest.mark.parametrize("simple", [False, True])
+def test_the_menu_link_is_shown_on_a_cold_cache(monkeypatch, simple):
+    """Ссылка «Отчёты» в меню — и на первом запросе после истечения кеша вида,
+    и в простом режиме менеджера.
+
+    28.11.2026 на проде: ветка, обновляющая кеш, не клала флаг в request.state, и
+    ссылка пропадала у всех, пока запрос не обслужился из кеша; в «Ещё» простого
+    режима пункта не было вовсе — а отчёты делались для менеджеров."""
+    import app.config
+    from app.admin import router as ar
+    monkeypatch.setattr(app.config.settings, "admin_new_look_enabled", True)
+    monkeypatch.setattr(app.config.settings, "panel_simple_mode_enabled", simple)
+    from fastapi.testclient import TestClient
+    import app.main as main
+    from app.config import ManagerConfig
+    monkeypatch.setattr(app.config.settings, "managers", [
+        ManagerConfig(login="admin", name="Admin", password="frunze", admin=True),
+        ManagerConfig(login="medina", name="Medina", password="m1", admin=False)])
+    _seed()
+    login = "medina" if simple else "admin"
+    client = TestClient(main.app, base_url="https://testserver")
+    assert client.post("/admin/login", data={"login": login,
+                       "password": "m1" if simple else "frunze"}).status_code == 200
+    for _ in range(2):
+        ar._look_cache["new_look"] = None          # холодный кеш: ветка обновления
+        page = client.get("/admin", follow_redirects=True)
+        assert page.status_code == 200
+        assert 'href="/admin/reports"' in page.text
+
+
 def test_an_empty_country_column_explains_itself():
     """Главное требование: причина вместо нуля.
 
