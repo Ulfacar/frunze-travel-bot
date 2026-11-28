@@ -85,11 +85,13 @@ async def ask(request: Request, manager: dict, question: str, history=None) -> d
         return {"answer": "Напишите вопрос.", "tools": []}
     login = str(manager.get("login") or "").strip().lower()
     today = _bishkek_today()
-    if _over_limit(login, today):
-        return {"answer": "Лимит вопросов на сегодня исчерпан. Завтра снова можно.", "tools": []}
     if not await llm.llm_available():
+        await _audit(login, question, ["-unavailable"])
         return {"answer": "Помощник сейчас недоступен (нет связи с моделью). Попробуйте позже.",
                 "tools": []}
+    if _over_limit(login, today):
+        await _audit(login, question, ["-limit"])
+        return {"answer": "Лимит вопросов на сегодня исчерпан. Завтра снова можно.", "tools": []}
 
     who = f"{manager.get('name') or login} (логин {login})"
     system = SYSTEM.format(today=today.strftime("%d.%m.%Y"), who=who)

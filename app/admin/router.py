@@ -883,6 +883,9 @@ async def assistant_ask(request: Request, manager: dict = Depends(require_admin)
     from app import assistant
     if not await assistant.allowed(manager):
         raise HTTPException(status_code=404, detail="not found")
+    # Только JSON: простую форму text/plain браузер шлёт кросс-доменно без preflight (ревью 28.11).
+    if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+        raise HTTPException(status_code=415, detail="json required")
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001

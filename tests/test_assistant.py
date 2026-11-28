@@ -221,3 +221,59 @@ def test_the_panel_renders_only_admin_links():
     tpl = Path("app/admin/templates/base.html").read_text(encoding="utf-8")
     js = re.search(r"function render\(t\)\{(.*?)\}", tpl).group(1)
     assert "\\/admin\\/" in js and "esc(t)" in js
+
+
+# --- ревью 28.11 (Claude, без кросс-вендора) ------------------------------------------
+
+def test_my_tasks_are_only_mine_even_for_full_admin(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+    from app.admin import router as ar
+    from app.assistant import tools
+    today = ar._bishkek_today()
+
+    async def fake_fetch(manager, a, b, **kw):
+        return [SimpleNamespace(manager_id="admin", user_id="", scheduled_date=today, kind="call",
+                                comment="моя"),
+                SimpleNamespace(manager_id="medina", user_id=VISA_UID, scheduled_date=today,
+                                kind="call", comment="чужая")]
+    monkeypatch.setattr(ar, "_fetch_calendar_tasks", fake_fetch)
+    out = json.loads(asyncio.run(tools.call("my_tasks", _req(), _mgr("admin"), {})))
+    assert out["сегодня"] == 1 and out["на_сегодня"][0]["комментарий"] == "моя"
+
+
+def test_waiting_order_follows_the_fresh_first_flag(monkeypatch):
+    from app.admin import router as ar
+    from app.assistant import tools
+    from app.core import flags
+    seen = {}
+
+    def spy(models, fresh_first=False):
+        seen["fresh_first"] = fresh_first
+        return models
+    monkeypatch.setattr(ar, "_focus_sorted", spy)
+    asyncio.run(flags.set_flag("panel_fresh_first_enabled", True))
+    asyncio.run(tools.call("waiting_clients", _req(), _mgr("medina"), {}))
+    assert seen["fresh_first"] is True
+
+
+def test_only_json_is_accepted():
+    _on("medina")
+    c = _client("medina", "m1")
+    assert c.post("/admin/assistant/ask", content="q=x",
+                  headers={"Content-Type": "text/plain"}).status_code == 415
+
+
+def test_a_phone_in_the_name_field_is_not_sent():
+    from app.assistant import tools
+    assert tools._name("+996 700 555 001", "996700555001") == ""
+    assert tools._name("Асель", "996700555001") == "Асель"
+
+
+def test_a_long_result_is_marked_truncated(monkeypatch):
+    from app.assistant import tools
+
+    async def big(request, manager, args):
+        return {"x": "я" * 10000}
+    monkeypatch.setitem(tools.TOOLS, "where_is", (big, tools.TOOLS["where_is"][1]))
+    assert "ОБРЕЗАНО" in asyncio.run(tools.call("where_is", _req(), _mgr("medina"), {}))
