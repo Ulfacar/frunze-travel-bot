@@ -75,6 +75,8 @@ async def lifespan(app: FastAPI):
     scheduler.register("reply_alerts", reply_alerts.run)  # B2c, флаг OFF
     scheduler.register("followup", followup.run)
     scheduler.register("touches", touches.run_all)  # касания + автозакрытие (оба gated OFF)
+    from app.core import task_autoclose
+    scheduler.register("task_autoclose", task_autoclose.run)  # закрыть автозадачу после ответа (gated OFF)
     scheduler.register("rescore", rescore.run)          # ghost-ре-скоринг тира готовности
     scheduler.register("outcome_infer", outcome_infer.run)  # LLM-исход (gated OFF)
     scheduler.register("morning_brief", morning_brief.run)  # утренний горячий лист (gated OFF)

@@ -639,6 +639,9 @@ class Settings(BaseSettings):
     auto_stage_on_manager_reply_enabled: bool = False
     auto_stage_funnels: list[str] = ["visa"]   # её правка про визы; туры отдельно
     visa_touch_tasks_enabled: bool = False
+    # Автозадача бота «позвонить» закрывается, когда менеджер написал клиенту после её
+    # создания (`app/core/task_autoclose.py`). Дефолт OFF; завал 28.11.2026: 4723 задачи.
+    task_autoclose_on_reply_enabled: bool = False
     touch_after_days: list[int] = [1, 3, 6]   # её график: 1 день, 3 дня, 5–7 дней
     touch_funnels: list[str] = ["visa"]       # её направление; туры отдельным решением
     touch_batch_limit: int = 20               # задач за прогон (урок дожима 07.09: 818 залпом)
