@@ -194,3 +194,18 @@ def test_tasks_are_filtered_by_direction_too():
     assert compute_reports([], tasks, now=NOW, direction="visa")["задачи"]["открыто"] == 2
     assert compute_reports([], tasks, now=NOW, direction="tours")["задачи"]["открыто"] == 1
     assert compute_reports([], tasks, now=NOW)["задачи"]["открыто"] == 3
+
+
+def test_new_leads_use_the_first_message_when_the_card_has_no_date():
+    """29.11.2026 прод: у карточки панели нет created_at, и все 2715 считались новыми за день."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app.integrations.panel.reports import compute_reports
+    now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+    def card(days_ago):
+        msgs = [SimpleNamespace(created_at=now - timedelta(days=days_ago)),
+                SimpleNamespace(created_at=now - timedelta(hours=1))]
+        return SimpleNamespace(funnel="visa", messages=msgs)
+    convs = [card(0.5), card(3), card(20), card(100), SimpleNamespace(funnel="visa", messages=[])]
+    r = compute_reports(convs, now=now, direction="visa")
+    assert r["новые_лиды"] == {"день": 1, "неделя": 2, "месяц": 3}

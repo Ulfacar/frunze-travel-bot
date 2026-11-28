@@ -277,3 +277,13 @@ def test_a_long_result_is_marked_truncated(monkeypatch):
         return {"x": "я" * 10000}
     monkeypatch.setitem(tools.TOOLS, "where_is", (big, tools.TOOLS["where_is"][1]))
     assert "ОБРЕЗАНО" in asyncio.run(tools.call("where_is", _req(), _mgr("medina"), {}))
+
+
+def test_model_links_are_normalised_to_the_panel():
+    """Замер 29.11 на проде: https://admin/…, домен и голый id вместо ссылки."""
+    from app.assistant.agent import _fix_links
+    assert _fix_links("[a](https://admin/conversation/getvisa:1)") == "[a](/admin/conversation/getvisa:1)"
+    assert _fix_links("[b](https://crm.frunzetravel.com/admin)") == "[b](/admin)"
+    assert _fix_links("[c](getvisa:996707666648)") == "[c](/admin/conversation/getvisa:996707666648)"
+    assert _fix_links("[d](/admin/calendar)") == "[d](/admin/calendar)"
+    assert _fix_links("[e](https://evil.example/x)") == "[e](https://evil.example/x)"   # не наша — останется текстом

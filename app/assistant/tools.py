@@ -57,7 +57,8 @@ async def waiting_clients(request: Request, manager: dict, args: dict) -> dict:
     # Тот же порядок, что на «Главной» (ревью 28.11): иначе брошенные лиды снова наверху.
     ranked = _focus_sorted(models, fresh_first=await _media_flag("panel_fresh_first_enabled"))
     limit = max(1, min(int(args.get("limit") or MAX_LIST), MAX_LIST))
-    return {"всего_ждут": len(ranked), "показано": [_row(m) for m in ranked[:limit]],
+    fresh = sum(1 for m in ranked if (m.get("last_min") or 0) < 24 * 60)
+    return {"ждут_меньше_суток": fresh, "всего_ждут": len(ranked), "показано": [_row(m) for m in ranked[:limit]],
             "экран": "/admin/focus"}
 
 

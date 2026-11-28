@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 
 from fastapi import Request
@@ -33,7 +34,11 @@ SYSTEM = """\
 3. Ты ничего не меняешь в системе и не пишешь клиентам. Просят сделать действие (поставить
    задачу, сменить этап, написать клиенту) — объясни, где это сделать (where_is), и дай ссылку.
 4. Каждый клиент в ответе — со ссылкой в виде [Имя](ссылка). Экран — [Открыть](ссылка).
-   Ссылки бери только из результатов инструментов.
+   Ссылку копируй ТОЧНО как в поле «ссылка»/«экран» (начинается с /admin/), без домена.
+7. Не давай советов и не объясняй причины, которых нет в данных («не звонишь», «вероятно»).
+   Называй числа и честно говори, что не считается (поле «пока_не_считается»).
+8. Цены перечисляй как в прайсе, не складывай и не добавляй своего.
+9. «Кто ждёт»: сначала число «ждут_меньше_суток», общее число — вторым.
 5. Номер клиента показывай так, как он пришёл из инструмента (последние цифры).
 6. «Мои задачи» — это задачи того, кто спрашивает. Отчёт — по его направлению.
 Сегодня {today}. Спрашивает: {who}.
@@ -75,6 +80,17 @@ async def _audit(login: str, question: str, used: list[str]) -> None:
             login, "assistant_ask", detail=f"tools={','.join(used) or '-'} | q={question[:300]}")
     except Exception:  # noqa: BLE001 — журнал не должен ломать ответ
         log.warning("assistant audit failed", exc_info=True)
+
+
+_HOST_LINK = re.compile(r"\]\((?:https?://)?(?:[\w.-]+)?/?admin(?=[/)?])")
+_BARE_ID = re.compile(r"\]\(((?:getvisa|frunze_tours)\w*:\d+)\)")
+
+
+def _fix_links(text: str) -> str:
+    """Замер 29.11 на проде: модель писала https://admin/…, домен или голый id —
+    окно панели такие не делает ссылками. Приводим к /admin/… сами, не надеясь на промпт."""
+    text = _HOST_LINK.sub("](/admin", text)
+    return _BARE_ID.sub(lambda m: f"](/admin/conversation/{m.group(1)})", text)
 
 
 async def ask(request: Request, manager: dict, question: str, history=None) -> dict:
@@ -124,4 +140,4 @@ async def ask(request: Request, manager: dict, question: str, history=None) -> d
         log.warning("assistant ask failed", exc_info=True)
         answer = "Помощник сейчас не ответил. Попробуйте ещё раз через минуту."
     await _audit(login, question, used)
-    return {"answer": answer or "Не знаю — уточните вопрос.", "tools": used}
+    return {"answer": _fix_links(answer) or "Не знаю — уточните вопрос.", "tools": used}

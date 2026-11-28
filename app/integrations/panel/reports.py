@@ -72,11 +72,22 @@ def compute_reports(conversations: Iterable[Any], tasks: Iterable[Any] = (), *,
              if direction is None or (getattr(c, "funnel", "") or "") == direction]
 
     # --- новые лиды за день / неделю / месяц -------------------------------
+    # Дата появления клиента. У карточки панели поля `created_at` нет — берём первое
+    # сообщение. 29.11.2026 на проде: подстановка «сейчас» вместо пустой даты делала
+    # новыми за сегодня ВСЕ 2715 карточек (день = неделя = месяц). Нет даты — не новый.
+    def _born(c):
+        own = _aware(getattr(c, "created_at", None))
+        if own is not None:
+            return own
+        stamps = [_aware(getattr(m, "created_at", None)) for m in (getattr(c, "messages", None) or [])]
+        stamps = [s for s in stamps if s is not None]
+        return min(stamps) if stamps else None
+
+    born = [_born(c) for c in convs]
     new_leads = {}
     for label, days in WINDOWS:
         since = now - timedelta(days=days)
-        new_leads[label] = sum(
-            1 for c in convs if (_aware(getattr(c, "created_at", None)) or now) >= since)
+        new_leads[label] = sum(1 for b in born if b is not None and b >= since)
 
     # --- источники обращений ------------------------------------------------
     sources = Counter()
