@@ -216,11 +216,77 @@ def test_model_failure_is_a_polite_answer(monkeypatch):
     assert "не ответил" in asyncio.run(agent.ask(_req(), _mgr("medina"), "q"))["answer"]
 
 
-def test_the_panel_renders_only_admin_links():
-    """Ответ модели печатается как ссылка только если адрес — наша панель."""
+def _render_regex():
     tpl = Path("app/admin/templates/base.html").read_text(encoding="utf-8")
     js = re.search(r"function render\(t\)\{(.*?)\}", tpl).group(1)
-    assert "\\/admin\\/" in js and "esc(t)" in js
+    assert js.startswith("return esc(t)")          # экранирование ДО подстановки ссылок
+    return re.compile(re.search(r"\.replace\(/(.*?)/g,'<a href", js).group(1))
+
+
+def test_the_panel_renders_only_admin_links():
+    """Поведение, а не подстрока (ревью 29.11: «/admin» оставался сырым текстом)."""
+    rx = _render_regex()
+
+    def links(t):
+        return [m.group(2) for m in rx.finditer(t)]
+    assert links("[Открыть](/admin)") == ["/admin"]
+    assert links("[a](/admin?q=1) [b](/admin/focus)") == ["/admin?q=1", "/admin/focus"]
+    for bad in ("[x](https://evil.example/admin)", "[x](javascript:alert(1))",
+                "[x](/administrator)", "[x](//evil.example)"):
+        assert links(bad) == [], bad
+
+
+def test_every_where_url_becomes_a_link():
+    from app.assistant.where import WHERE
+    rx = _render_regex()
+    for row in WHERE:
+        assert rx.search(f"[Открыть]({row['url']})"), row["url"]
+
+
+def test_audit_masks_phone_numbers():
+    from app.assistant.agent import _mask_digits
+    assert _mask_digits("что с +996 700 555 001?") == "что с …5001?"
+    assert _mask_digits("шенген 2026, 80 евро") == "шенген 2026, 80 евро"
+
+
+def test_tool_calls_per_question_are_capped(monkeypatch):
+    from app.agent import llm
+    from app.assistant import agent
+    n = {"rounds": 0}
+
+    async def greedy(system, messages, model=None, **kw):
+        if n["rounds"] >= 3:
+            return {"content": [{"type": "text", "text": "готово"}]}
+        n["rounds"] += 1
+        return {"content": [{"type": "tool_use", "id": f"t{n['rounds']}{i}", "name": "where_is",
+                             "input": {}} for i in range(5)]}
+
+    async def available():
+        return True
+    seen = []
+    orig = agent.tools.call
+
+    async def spy(name, *a, **kw):
+        seen.append(name)
+        return await orig(name, *a, **kw)
+    monkeypatch.setattr(llm, "chat", greedy)
+    monkeypatch.setattr(llm, "llm_available", available)
+    monkeypatch.setattr(agent.tools, "call", spy)
+    agent._used.clear()
+    out = asyncio.run(agent.ask(_req(), _mgr("medina"), "q"))
+    assert len(seen) == agent.MAX_CALLS and out["answer"] == "готово"
+
+
+def test_summary_keeps_the_link_when_truncated():
+    from app.assistant import tools
+    out = asyncio.run(tools.call("client_summary", _req(), _mgr("medina"), {"id": VISA_UID}))
+    assert next(iter(json.loads(out))) == "ссылка"
+
+
+def test_bad_limit_does_not_break_waiting_list():
+    from app.assistant import tools
+    out = asyncio.run(tools.call("waiting_clients", _req(), _mgr("medina"), {"limit": "много"}))
+    assert "ошибка" not in json.loads(out)
 
 
 # --- ревью 28.11 (Claude, без кросс-вендора) ------------------------------------------

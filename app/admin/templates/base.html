@@ -526,7 +526,7 @@
       var hist=[];
       function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
       // Ссылки — только на свою панель: href обязан начинаться с /admin/.
-      function render(t){return esc(t).replace(/\[([^\]]+)\]\((\/admin\/[^)\s]*)\)/g,'<a href="$2">$1</a>').replace(/\n/g,'<br>');}
+      function render(t){return esc(t).replace(/\[([^\]]+)\]\((\/admin(?:[\/?#][^)\s]*)?)\)/g,'<a href="$2">$1</a>').replace(/\n/g,'<br>');}
       function add(role,text){var d=document.createElement('div');d.className='asst-msg '+role;
         d.innerHTML=role==='a'?render(text):esc(text);var log=document.getElementById('asst-log');log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
       window.asstToggle=function(open){document.getElementById('asst').hidden=!open;

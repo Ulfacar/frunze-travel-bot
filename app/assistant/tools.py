@@ -6,7 +6,9 @@
 человеку клиента, помощник тоже не покажет.
 
 Модуль намеренно не импортирует ни одного записывающего сервиса (тест это проверяет).
-В LLM уходит минимум: номер клиента — только последние 4 цифры.
+В LLM уходит: поле «номер» — последние 4 цифры, но id и ссылка содержат полный номер
+(getvisa:996…), плюс анкета, сводка и тексты сообщений. Так оставлено на пилот решением
+Алана 29.11; маскировать по-настоящему — токен вместо id (ревью 29.11, Fable).
 """
 from __future__ import annotations
 
@@ -56,7 +58,10 @@ async def waiting_clients(request: Request, manager: dict, args: dict) -> dict:
     models = await _visible_models(request, manager)
     # Тот же порядок, что на «Главной» (ревью 28.11): иначе брошенные лиды снова наверху.
     ranked = _focus_sorted(models, fresh_first=await _media_flag("panel_fresh_first_enabled"))
-    limit = max(1, min(int(args.get("limit") or MAX_LIST), MAX_LIST))
+    try:
+        limit = max(1, min(int(args.get("limit") or MAX_LIST), MAX_LIST))
+    except (TypeError, ValueError):
+        limit = MAX_LIST
     # Замер 29.11: одним списком с общим счётом модель называла «свежими» тех, кто ждёт
     # двое суток. Отдаём два списка — перепутать нечего.
     fresh = [m for m in ranked if (m.get("last_min") or 0) < 24 * 60]
@@ -71,7 +76,7 @@ async def find_client(request: Request, manager: dict, args: dict) -> dict:
     from app.admin.router import _visible_models
     q = str(args.get("query") or "").strip().lower()
     if len(q) < 2:
-        return {"ошибка": "нужно имя или хотя бы 4 цифры номера"}
+        return {"ошибка": "нужно имя или хотя бы 2 символа (цифры номера)"}
     digits = re.sub(r"\D", "", q)
     found = []
     for m in await _visible_models(request, manager):
@@ -95,13 +100,18 @@ async def client_summary(request: Request, manager: dict, args: dict) -> dict:
     msgs = [{"кто": m.sender, "текст": (m.text or "")[:200],
              "когда": m.created_at.isoformat(timespec="minutes") if m.created_at else ""}
             for m in (conv.messages or [])[-6:]]
+    # Ссылка первой и длинные поля урезаны: при обрезке JSON на MAX_JSON теряется хвост,
+    # а не ссылка и не последние сообщения (ревью 29.11).
     return {
+        "ссылка": _link(conv.user_id),
         "имя": _name(q.get("name") or "", conv.phone or ""), "номер": _mask(conv.phone or conv.user_id),
         "направление": conv.funnel or "", "этап": conv.stage, "исход": conv.outcome or "",
         "ведёт": conv.assigned_to or "", "бот_молчит": bool(conv.intercepted),
-        "анкета": {k: v for k, v in q.items() if k not in ("name", "phone") and v not in ("", None)},
-        "сводка_ии": conv.ai_summary or "", "следующий_шаг": conv.manager_next_step or "",
-        "последние_сообщения": msgs, "ссылка": _link(conv.user_id),
+        "анкета": {k: str(v)[:200] for k, v in q.items()
+                   if k not in ("name", "phone") and v not in ("", None)},
+        "сводка_ии": (conv.ai_summary or "")[:600],
+        "следующий_шаг": (conv.manager_next_step or "")[:300],
+        "последние_сообщения": msgs,
     }
 
 
