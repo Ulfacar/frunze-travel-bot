@@ -35,7 +35,7 @@ SYSTEM = """\
 3. Ты ничего не меняешь в системе и не пишешь клиентам. Просят сделать действие (поставить
    задачу, сменить этап, написать клиенту) — объясни, где это сделать (where_is), и дай ссылку.
 4. Каждый клиент в ответе — со ссылкой в виде [Имя](ссылка). Экран — [Открыть](ссылка).
-   Ссылку копируй ТОЧНО как в поле «ссылка»/«экран» (начинается с /admin/), без домена.
+   Ссылку копируй ТОЧНО как в поле «ссылка»/«экран» (начинается с /admin), без домена.
 7. Не давай советов и не объясняй причины, которых нет в данных («не звонишь», «вероятно»).
    Называй числа и честно говори, что не считается (поле «пока_не_считается»).
 8. Цены перечисляй как в прайсе, не складывай и не добавляй своего.
@@ -102,13 +102,15 @@ async def _audit(login: str, question: str, used: list[str]) -> None:
 
 _HOST_LINK = re.compile(r"\]\((?:https?://)?(?:[\w.-]+)?/?admin(?=[/)?])")
 _BARE_ID = re.compile(r"\]\(((?:getvisa|frunze_tours)\w*:\d+)\)")
+_PARTIAL = re.compile(r"\]\(/admin/conversation/([^)/\s?#]+)\)")
 
 
 def _fix_links(text: str) -> str:
     """Замер 29.11 на проде: модель писала https://admin/…, домен или голый id —
     окно панели такие не делает ссылками. Приводим к /admin/… сами, не надеясь на промпт."""
     text = _HOST_LINK.sub("](/admin", text)
-    return _BARE_ID.sub(lambda m: f"](/admin/conversation/{m.group(1)})", text)
+    text = _PARTIAL.sub(lambda m: f"](/admin?open={m.group(1)})", text)
+    return _BARE_ID.sub(lambda m: f"](/admin?open={m.group(1)})", text)
 
 
 async def ask(request: Request, manager: dict, question: str, history=None) -> dict:

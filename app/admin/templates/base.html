@@ -493,13 +493,20 @@
   <button type="button" id="asst-open" class="asst-fab" onclick="asstToggle(true)" aria-label="Спросить помощника">✦ Спросить</button>
   <aside id="asst" class="asst" hidden aria-label="Помощник">
     <div class="asst-head"><b>Помощник</b><span class="asst-sub">только смотрит, ничего не меняет</span>
+      <button type="button" class="asst-clear" onclick="asstClear()" title="Начать заново">Очистить</button>
       <button type="button" class="asst-x" onclick="asstToggle(false)" aria-label="Закрыть">×</button></div>
     <div id="asst-log" class="asst-log" aria-live="polite">
-      <div class="asst-msg a">Спросите обычным языком: «кто ждёт ответа?», «что с клиентом Асель?», «мои задачи на сегодня», «сколько заявок за неделю?», «где закрыть лид?»</div>
+      <div class="asst-msg a">Спросите обычным языком или нажмите готовый вопрос ниже.</div>
+    </div>
+    <div class="asst-chips">
+      <button type="button" data-q="Кому ответить первым?">Кому ответить первым</button>
+      <button type="button" data-q="Мои задачи на сегодня">Мои задачи</button>
+      <button type="button" data-q="Сколько заявок за неделю?">Заявки за неделю</button>
+      <button type="button" data-q="Где в панели закрыть клиента с причиной?">Где закрыть клиента</button>
     </div>
     <form class="asst-form" onsubmit="return asstAsk(event)">
-      <textarea id="asst-q" rows="2" maxlength="500" placeholder="Ваш вопрос…" required></textarea>
-      <button type="submit" class="btn">Спросить</button>
+      <textarea id="asst-q" rows="2" maxlength="500" placeholder="Ваш вопрос… (Enter — отправить)" required></textarea>
+      <button type="submit" class="btn" id="asst-send">Спросить</button>
     </form>
   </aside>
   <style>
@@ -519,28 +526,52 @@
     .asst-form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border,#e5e7eb)}
     .asst-form textarea{flex:1;resize:none;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--border,#cbd5e1)}
     .asst-form .btn{width:auto}
+    .asst-clear{border:0;background:none;font-size:12px;cursor:pointer;color:inherit;opacity:.65;text-decoration:underline}
+    .asst-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0}
+    .asst-chips button{border:1px solid var(--border,#cbd5e1);background:none;color:inherit;border-radius:999px;
+      padding:4px 10px;font-size:12px;cursor:pointer}
+    .asst-chips button:disabled,.asst-form .btn:disabled{opacity:.5;cursor:wait}
     @media (max-width:640px){.asst{width:100vw}}
+    /* На телефоне внизу меню разделов — кнопка встаёт над ним, а не на него. */
+    @media (max-width:760px){.asst-fab{bottom:calc(72px + env(safe-area-inset-bottom));left:12px}
+      .asst{z-index:80}}
   </style>
   <script>
     (function(){
-      var hist=[];
+      // Разговор живёт в sessionStorage вкладки: переход по ссылке на клиента его не стирает,
+      // закрыли вкладку — забыли. Ошибки в историю для модели не попадают.
+      var KEY='asst-v1',st={log:[],hist:[],open:false},busy=false;
+      try{st=Object.assign(st,JSON.parse(sessionStorage.getItem(KEY)||'{}'));}catch(e){}
+      function save(){try{st.log=st.log.slice(-30);st.hist=st.hist.slice(-6);sessionStorage.setItem(KEY,JSON.stringify(st));}catch(e){}}
       function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-      // Ссылки — только на свою панель: href обязан начинаться с /admin/.
+      // Ссылки — только на свою панель: href обязан начинаться с /admin.
       function render(t){return esc(t).replace(/\[([^\]]+)\]\((\/admin(?:[\/?#][^)\s]*)?)\)/g,'<a href="$2">$1</a>').replace(/\n/g,'<br>');}
       function add(role,text){var d=document.createElement('div');d.className='asst-msg '+role;
         d.innerHTML=role==='a'?render(text):esc(text);var log=document.getElementById('asst-log');log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+      function setBusy(v){busy=v;document.getElementById('asst-send').disabled=v;
+        document.querySelectorAll('.asst-chips button').forEach(function(b){b.disabled=v;});}
+      st.log.forEach(function(m){add(m.role,m.text);});
       window.asstToggle=function(open){document.getElementById('asst').hidden=!open;
-        document.getElementById('asst-open').hidden=open;if(open)document.getElementById('asst-q').focus();};
-      window.asstAsk=function(e){e.preventDefault();var box=document.getElementById('asst-q');var q=box.value.trim();if(!q)return false;
-        box.value='';add('u',q);var wait=add('a','Смотрю…');
+        document.getElementById('asst-open').hidden=open;st.open=open;save();
+        if(open){var log=document.getElementById('asst-log');log.scrollTop=log.scrollHeight;document.getElementById('asst-q').focus();}};
+      window.asstClear=function(){st.log=[];st.hist=[];save();var log=document.getElementById('asst-log');
+        while(log.children.length>1)log.removeChild(log.lastChild);};
+      function ask(q){if(busy||!q)return;add('u',q);st.log.push({role:'u',text:q});save();var wait=add('a','Смотрю…');setBusy(true);
         fetch('/admin/assistant/ask',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({q:q,history:hist.slice(-6)})})
-          .then(function(r){return r.ok?r.json():{answer:'Помощник недоступен ('+r.status+').'};})
+          body:JSON.stringify({q:q,history:st.hist.slice(-6)})})
+          .then(function(r){return r.ok?r.json().then(function(d){d.ok=true;return d;}):{answer:'Помощник недоступен ('+r.status+').'};})
           .catch(function(){return {answer:'Нет связи. Попробуйте ещё раз.'};})
-          .then(function(d){wait.innerHTML=render(d.answer||'');hist.push({role:'user',text:q},{role:'assistant',text:d.answer||''});});
-        return false;};
+          .then(function(d){var a=d.answer||'';wait.innerHTML=render(a);st.log.push({role:'a',text:a});
+            if(d.ok)st.hist.push({role:'user',text:q},{role:'assistant',text:a});save();setBusy(false);});}
+      window.asstAsk=function(e){e.preventDefault();var box=document.getElementById('asst-q');var q=box.value.trim();
+        if(q&&!busy){box.value='';ask(q);}return false;};
+      document.querySelectorAll('.asst-chips button').forEach(function(b){b.addEventListener('click',function(){ask(b.dataset.q);});});
+      // Ушли по ссылке из ответа — окно не должно закрыть клиента, к которому перешли. История остаётся.
+      document.getElementById('asst-log').addEventListener('click',function(e){if(e.target.closest('a')){st.open=false;save();}});
       document.getElementById('asst-q').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();
         e.target.form.requestSubmit();}});
+      // На компьютере окно остаётся открытым после перехода по ссылке; на телефоне оно закрывает экран — не открываем само.
+      if(st.open&&window.innerWidth>760)asstToggle(true);
     })();
   </script>
   {% endif %}

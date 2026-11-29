@@ -32,7 +32,10 @@ def _mask(phone: str) -> str:
 
 
 def _link(user_id: str) -> str:
-    return f"/admin/conversation/{quote(user_id, safe=':')}"
+    # Полная страница клиента — /admin?open=<id>, как во всех списках панели.
+    # /admin/conversation/<id> — это кусок для подгрузки (HTMX): по прямой ссылке
+    # открывался голый фрагмент без меню. Найдено проверкой в браузере 29.11.
+    return f"/admin?open={quote(user_id, safe=':')}"
 
 
 def _name(name: str, phone: str) -> str:

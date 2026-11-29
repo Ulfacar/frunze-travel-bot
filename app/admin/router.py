@@ -854,8 +854,11 @@ async def reports(request: Request, direction: str = "",
 
     from app.integrations.panel.reports import compute_reports
 
+    # Менеджер с одним направлением видит только своё: ?direction=tours у визового
+    # раньше показывал задачи туровых менеджеров по логинам (переписку — нет, она
+    # фильтруется отдельно). Выбор направления — только у полного админа. Ревью 29.11.
     scope_direction = _direction_from_scope(_manager_bot_scope(manager))
-    chosen = direction if direction in DIRECTION_KEYS else (scope_direction or DEFAULT_DIRECTION)
+    chosen = scope_direction or (direction if direction in DIRECTION_KEYS else DEFAULT_DIRECTION)
 
     convs = _filter_conversations(await get_conversation_store().all_conversations(), manager)
     tasks = []
@@ -873,7 +876,8 @@ async def reports(request: Request, direction: str = "",
     return templates.TemplateResponse(
         request, "reports.html",
         {"r": data, "manager": manager, "direction": chosen,
-         "directions": DIRECTIONS, "lost_reason_labels": _LOST_REASON_LABELS},
+         "directions": DIRECTIONS if scope_direction is None else [],
+         "lost_reason_labels": _LOST_REASON_LABELS},
         headers={"Cache-Control": "no-store"})
 
 

@@ -173,7 +173,7 @@ def test_the_loop_calls_a_tool_and_returns_the_answer(monkeypatch):
                                  "input": {}}]}
         assert messages[-1]["content"][0]["type"] == "tool_result"
         assert VISA_UID in messages[-1]["content"][0]["content"]
-        return {"content": [{"type": "text", "text": "Ждёт [Асель](/admin/conversation/x)"}]}
+        return {"content": [{"type": "text", "text": "Ждёт [Асель](/admin?open=x)"}]}
 
     async def available():
         return True
@@ -181,7 +181,7 @@ def test_the_loop_calls_a_tool_and_returns_the_answer(monkeypatch):
     monkeypatch.setattr(llm, "llm_available", available)
     agent._used.clear()
     out = asyncio.run(agent.ask(_req(), _mgr("medina"), "кто ждёт?"))
-    assert out == {"answer": "Ждёт [Асель](/admin/conversation/x)", "tools": ["waiting_clients"]}
+    assert out == {"answer": "Ждёт [Асель](/admin?open=x)", "tools": ["waiting_clients"]}
 
 
 def test_daily_limit(monkeypatch):
@@ -348,8 +348,38 @@ def test_a_long_result_is_marked_truncated(monkeypatch):
 def test_model_links_are_normalised_to_the_panel():
     """Замер 29.11 на проде: https://admin/…, домен и голый id вместо ссылки."""
     from app.assistant.agent import _fix_links
-    assert _fix_links("[a](https://admin/conversation/getvisa:1)") == "[a](/admin/conversation/getvisa:1)"
+    assert _fix_links("[a](https://admin/conversation/getvisa:1)") == "[a](/admin?open=getvisa:1)"
     assert _fix_links("[b](https://crm.frunzetravel.com/admin)") == "[b](/admin)"
-    assert _fix_links("[c](getvisa:996707666648)") == "[c](/admin/conversation/getvisa:996707666648)"
+    assert _fix_links("[c](getvisa:996707666648)") == "[c](/admin?open=getvisa:996707666648)"
+    # подстраница (договор, файл) не трогается — это настоящие адреса
+    assert _fix_links("[f](/admin/conversation/getvisa:1/contract)") == "[f](/admin/conversation/getvisa:1/contract)"
     assert _fix_links("[d](/admin/calendar)") == "[d](/admin/calendar)"
     assert _fix_links("[e](https://evil.example/x)") == "[e](https://evil.example/x)"   # не наша — останется текстом
+
+
+def test_reports_page_keeps_a_manager_in_own_direction(monkeypatch):
+    """Ревью 29.11: ?direction=tours у визового менеджера показывал задачи туров."""
+    import app.integrations.panel.reports as rep
+    from app.core import flags
+    asyncio.run(flags.set_flag("panel_reports_enabled", True))
+    seen = []
+    orig = rep.compute_reports
+
+    def spy(convs, tasks=(), **kw):
+        seen.append(kw.get("direction"))
+        return orig(convs, tasks, **kw)
+    monkeypatch.setattr(rep, "compute_reports", spy)
+    page = _client("medina", "m1").get("/admin/reports?direction=tours")
+    assert page.status_code == 200 and seen[-1] == "visa"
+    assert 'name="direction"' not in page.text          # переключателя у менеджера нет
+    _client("admin", "frunze").get("/admin/reports?direction=tours")
+    assert seen[-1] == "tours"                           # полный админ выбирает сам
+
+
+def test_client_links_open_the_full_page():
+    """Браузер 29.11: /admin/conversation/<id> — HTMX-кусок без меню; клиент — /admin?open=."""
+    from app.assistant import tools
+    out = json.loads(asyncio.run(tools.call("find_client", _req(), _mgr("medina"), {"query": "Асель"})))
+    assert out["клиенты"][0]["ссылка"] == f"/admin?open={VISA_UID}"
+    page = _client("medina", "m1").get(out["клиенты"][0]["ссылка"])
+    assert page.status_code == 200 and "<html" in page.text.lower()
