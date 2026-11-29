@@ -545,7 +545,7 @@
       function save(){try{st.log=st.log.slice(-30);st.hist=st.hist.slice(-6);sessionStorage.setItem(KEY,JSON.stringify(st));}catch(e){}}
       function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
       // Ссылки — только на свою панель: href обязан начинаться с /admin.
-      function render(t){return esc(t).replace(/\[([^\]]+)\]\((\/admin(?:[\/?#][^)\s]*)?)\)/g,'<a href="$2">$1</a>').replace(/\n/g,'<br>');}
+      function render(t){return esc(t).replace(/\[([^\]]+)\]\((\/admin(?:[\/?#][^)\s]*)?)\)/g,'<a href="$2">$1</a>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');}
       function add(role,text){var d=document.createElement('div');d.className='asst-msg '+role;
         d.innerHTML=role==='a'?render(text):esc(text);var log=document.getElementById('asst-log');log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
       function setBusy(v){busy=v;document.getElementById('asst-send').disabled=v;

@@ -383,3 +383,12 @@ def test_client_links_open_the_full_page():
     assert out["клиенты"][0]["ссылка"] == f"/admin?open={VISA_UID}"
     page = _client("medina", "m1").get(out["клиенты"][0]["ссылка"])
     assert page.status_code == 200 and "<html" in page.text.lower()
+
+
+def test_bold_is_rendered_after_escaping():
+    """Прод 29.11: модель пишет **жирным**, окно показывало звёздочки."""
+    tpl = Path("app/admin/templates/base.html").read_text(encoding="utf-8")
+    js = re.search(r"function render\(t\)\{(.*?)\}", tpl).group(1)
+    assert js.index("esc(t)") < js.index("<b>$1</b>")       # сначала экранируем, потом жирный
+    bold = re.compile(re.search(r"\.replace\(/(\\*\\*.*?)/g,'<b>", js).group(1))
+    assert bold.sub(r"<b>\1</b>", "**«Клиент отказался»**") == "<b>«Клиент отказался»</b>"
