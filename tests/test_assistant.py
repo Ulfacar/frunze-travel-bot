@@ -390,5 +390,6 @@ def test_bold_is_rendered_after_escaping():
     tpl = Path("app/admin/templates/base.html").read_text(encoding="utf-8")
     js = re.search(r"function render\(t\)\{(.*?)\}", tpl).group(1)
     assert js.index("esc(t)") < js.index("<b>$1</b>")       # сначала экранируем, потом жирный
-    bold = re.compile(re.search(r"\.replace\(/(\\*\\*.*?)/g,'<b>", js).group(1))
+    src = js.split(".replace(/")[2].split("/g,'<b>")[0]   # вторая замена — жирный
+    bold = re.compile(src)
     assert bold.sub(r"<b>\1</b>", "**«Клиент отказался»**") == "<b>«Клиент отказался»</b>"
