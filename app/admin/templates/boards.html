@@ -576,7 +576,8 @@
       {#- Простой режим, менеджер: доски только своего направления (визовому — «Визы»,
           туровому — «Туры» и «Билеты»). Чужие доски у него всё равно пустые. -#}
       {% for key, label in funnels if not (simple_on and not is_admin|default(false))
-                                      or key == direction or (direction == 'tours' and key == 'tickets') %}
+                                      or key in own_directions|default([direction])
+                                      or ('tours' in own_directions|default([direction]) and key == 'tickets') %}
       <button class="tab" data-funnel="{{ key }}"
               hx-get="/admin/board/{{ key }}" hx-target="#board" hx-swap="innerHTML"
               onclick="setTab(this)">

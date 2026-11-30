@@ -37,6 +37,12 @@ BOT_SCOPE_BY_MANAGER: dict[str, set[str]] = {
     # разделению — отдельная задача класса B, здесь только доступ к панели.
     "marsel": {"getvisa", "getvisa_tg"},
     "марсель": {"getvisa", "getvisa_tg"},
+    # Общий вход руководителей (Гриша, Даулет, Марсель) — их просьба 30.11.2026, решение
+    # Алана: видит визы и туры, отвечает клиентам; НЕ полный админ (тумблеров, передачи
+    # клиентов, учёток нет — это `grisha-admin`). Личные grisha/daulet/marsel снимаются
+    # из MANAGERS в prod.env; строки выше оставлены, как sezim, ради старых записей.
+    "rukovodstvo": {"getvisa", "getvisa_tg", "frunze_tours", "frunze_tours_sezim",
+                    "frunze_tours_dilya", "frunze_tours_tg"},
     # Служебный вход для автоматических проверок (замеры, сверка экранов после выката).
     # Отдельный логин, чтобы записи в `audit_log` не выглядели как работа живых людей.
     "svc-check": {"getvisa", "getvisa_tg"},

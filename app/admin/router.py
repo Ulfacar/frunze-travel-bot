@@ -173,6 +173,8 @@ def _chrome(request: Request) -> dict:
     # `directions` (переключатель) здесь НЕ отдаём: он зависит от рантайм-флага, а
     # context_processor синхронный и `await` не умеет. Его передаёт `index()`.
     return {"manager": manager, "is_admin": is_admin, "direction": direction,
+            # Свои направления — для вкладок доски в простом режиме (общий вход 30.11).
+            "own_directions": manager_directions(manager),
             "standalone_crm": settings.crm_standalone_enabled,
             "crm_bot_mode": settings.crm_standalone_enabled and settings.crm_data_mode == "bot",
             "direction_label": dict(DIRECTIONS).get(direction, direction),
@@ -583,6 +585,37 @@ def _direction_from_scope(scope: set[str] | None) -> str | None:
     return DEFAULT_DIRECTION
 
 
+def manager_directions(manager: dict | None) -> list[str]:
+    """Направления, в которых работает этот вход, в порядке DIRECTIONS.
+
+    Полный админ — все. Менеджер — по его ботам, тем же источником, что и права
+    (`live_authz.actor_for`). Больше одного — только у общего входа руководителей (30.11).
+    """
+    if not manager:
+        return []
+    if _manager_bot_scope(manager) is None:
+        return [k for k, _ in DIRECTIONS]
+    from app.core.live_authz import actor_for
+    allowed = actor_for(manager).allowed_directions
+    return [k for k, _ in DIRECTIONS if k in allowed]
+
+
+def report_direction(manager: dict | None, wanted: str) -> tuple[str, list]:
+    """Какое направление считать в отчётах и между чем дать выбор.
+
+    Полный админ выбирает любое; менеджер с несколькими направлениями — только среди
+    своих; менеджер с одним — своё, выбора нет (ревью 29.11: ?direction=tours у
+    визового менеджера показывал туровые задачи).
+    """
+    scope_direction = _direction_from_scope(_manager_bot_scope(manager))
+    if scope_direction is None:
+        return (wanted if wanted in DIRECTION_KEYS else DEFAULT_DIRECTION), list(DIRECTIONS)
+    own = manager_directions(manager)
+    if len(own) > 1:
+        return (wanted if wanted in own else own[0]), [(k, l) for k, l in DIRECTIONS if k in own]
+    return scope_direction, []
+
+
 def current_direction(request: Request, manager: dict | None = None) -> str:
     """Текущее рабочее пространство: своё у менеджера, выбранное у полного админа."""
     manager = manager if manager is not None else current_manager(request)
@@ -877,8 +910,7 @@ async def reports(request: Request, direction: str = "",
     # Менеджер с одним направлением видит только своё: ?direction=tours у визового
     # раньше показывал задачи туровых менеджеров по логинам (переписку — нет, она
     # фильтруется отдельно). Выбор направления — только у полного админа. Ревью 29.11.
-    scope_direction = _direction_from_scope(_manager_bot_scope(manager))
-    chosen = scope_direction or (direction if direction in DIRECTION_KEYS else DEFAULT_DIRECTION)
+    chosen, switch = report_direction(manager, direction)
 
     convs = _filter_conversations(await get_conversation_store().all_conversations(), manager)
     tasks = []
@@ -896,7 +928,8 @@ async def reports(request: Request, direction: str = "",
     return templates.TemplateResponse(
         request, "reports.html",
         {"r": data, "manager": manager, "direction": chosen,
-         "directions": DIRECTIONS if scope_direction is None else [],
+         "directions": DIRECTIONS if _manager_bot_scope(manager) is None else [],
+         "report_directions": switch,
          "lost_reason_labels": _LOST_REASON_LABELS},
         headers={"Cache-Control": "no-store"})
 

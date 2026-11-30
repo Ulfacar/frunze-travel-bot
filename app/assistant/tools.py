@@ -143,17 +143,15 @@ async def my_tasks(request: Request, manager: dict, args: dict) -> dict:
 
 async def report_numbers(request: Request, manager: dict, args: dict) -> dict:
     from datetime import date
-    from app.admin.router import (DEFAULT_DIRECTION, DIRECTION_KEYS, _bishkek_today,
-                                  _direction_from_scope, _domain_sessionmaker,
-                                  _filter_conversations, _manager_bot_scope, _media_flag)
+    from app.admin.router import (_bishkek_today, _domain_sessionmaker,
+                                  _filter_conversations, _media_flag)
     from app.integrations.panel.reports import compute_reports
     from app.integrations.panel.store import get_conversation_store
     if not await _media_flag("panel_reports_enabled"):
         return {"ошибка": "отчёты выключены"}
-    scope_dir = _direction_from_scope(_manager_bot_scope(manager))
-    wanted = str(args.get("direction") or "")
-    # Менеджер со скоупом видит только своё направление — как на странице отчётов.
-    direction = scope_dir or (wanted if wanted in DIRECTION_KEYS else DEFAULT_DIRECTION)
+    from app.admin.router import report_direction
+    # Тот же выбор, что на странице отчётов: менеджер — только в своих направлениях.
+    direction, _ = report_direction(manager, str(args.get("direction") or ""))
     # Полная история тяжёлая (20.10: 100% CPU) — в пределах одного вопроса считаем раз.
     memo = getattr(request.state, "assistant_reports", None)
     if memo is None:
