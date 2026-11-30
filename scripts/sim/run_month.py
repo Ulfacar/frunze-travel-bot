@@ -448,10 +448,15 @@ class World:
                                                data={"text": "проверка прав"})
             leaked = [o for o in H.OUTBOX[before:] if v.phone in o["chat"]]
             (L.bad("authz", f"ademi написала визовому {v.uid}") if leaked else L.ok("authz"))
+            before_conv = await self.conv(v.uid)
             r = await self.actors["ademi"].req("POST", f"/admin/conversation/{v.uid}/takeover")
             conv = await self.conv(v.uid)
-            (L.bad("authz", f"ademi перехватила визовый {v.uid}") if conv and conv.assigned_to == "ademi"
-             else L.ok("authz"))
+            changed = conv and before_conv and (conv.assigned_to != before_conv.assigned_to
+                                                 or conv.intercepted != before_conv.intercepted)
+            denied = r is not None and (r.status_code in (403, 404)
+                                        or r.headers.get("X-Action-Outcome") == "denied")
+            (L.bad("authz", f"ademi перехват визового {v.uid}: {getattr(r, 'status_code', None)}, изменено={changed}")
+             if changed or not denied else L.ok("authz"))
         for m in ("medina", "ademi", "daulet"):
             if "session" not in self.actors[m].c.cookies:
                 await self.actors[m].login_now()
@@ -582,12 +587,13 @@ class World:
             creators = dict((await s2.execute(select(CalendarTask.created_by, func.count()).group_by(
                 CalendarTask.created_by))).all())
             open_rows = (await s2.execute(select(CalendarTask.user_id).where(
-                CalendarTask.status.in_(("planned", "rescheduled"))))).scalars().all()
+                CalendarTask.status.in_(("planned", "rescheduled")), CalendarTask.created_by == "bot",
+                CalendarTask.comment.like("Касание %")))).scalars().all()
         closed_open = sum(1 for u in open_rows if (self.by_uid.get(u) and self.by_uid[u].outcome_set in ("won", "lost")))
         if dup:
             L.bad("task_duplicates", f"{today}: {len(dup)} дублей, пример {tuple(dup[0])}")
         return {"planned": planned, "overdue": overdue, "by_status": by_status, "created_by": creators,
-                "open_tasks_of_closed_clients": closed_open}
+                "open_touches_of_won_lost": closed_open}
 
     async def unassigned_visa(self, now):
         n = 0
@@ -596,6 +602,16 @@ class World:
                 if not await self.owner_of(c):
                     n += 1
         return n
+
+
+async def run_jobs(scheduler):
+    """Как scheduler.run_once, но падение джобы — FAIL в отчёте, а не строка в логе."""
+    for name, job in scheduler._jobs:
+        try:
+            await job()
+            L.counts[f"job_ok:{name}"] += 1
+        except Exception as e:  # noqa: BLE001
+            L.bad("job_failed", f"{name}: {type(e).__name__}: {str(e)[:160]}")
 
 
 # --- прогон -----------------------------------------------------------------------------------------
@@ -620,6 +636,11 @@ async def run(args):
         await crm_db.init_models(crm_db._engine)
     async with crm_db._engine.begin() as conn:
         await conn.run_sync(DomainBase.metadata.create_all)
+    from sqlalchemy import text as _text
+    async with crm_db._engine.connect() as conn:
+        n_conv = (await conn.execute(_text("select count(*) from conversations"))).scalar()
+    if n_conv:
+        raise SystemExit(f"ПРЕДОХРАНИТЕЛЬ: в базе уже {n_conv} диалогов — это не чистый стенд")
     for k in H.PROD_FLAGS_ON:
         await flags.set_flag(k, True)
     for k in H.PROD_FLAGS_OFF:
@@ -665,7 +686,7 @@ async def run(args):
                     await W.daily_checks(tick(55), d)
                 await clients_until(h0 + timedelta(minutes=58))
                 tick(58)
-                await scheduler.run_once()       # джобы раз в модельный час (на проде — раз в 5 мин)
+                await run_jobs(scheduler)        # джобы раз в модельный час (на проде — раз в 5 мин)
                 await clients_until(h1)
             snap = await W.tasks_snapshot(datetime.now(timezone.utc))
             snap.update(day=day.isoformat(), inbound=L.counts["inbound"], usd=round(H.SPEND["usd"], 3),

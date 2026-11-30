@@ -103,6 +103,9 @@ for secret in ("openrouter_api_key", "anthropic_api_key", "telegram_bot_token", 
         setattr(s, secret, "")
 if LLM_MODE == "live" and not s.openrouter_api_key:
     raise SystemExit("SIM_LLM=live, но OPENROUTER_API_KEY не задан")
+if LLM_MODE == "live" and not os.environ.get("SIM_BUDGET_USD"):
+    raise SystemExit("SIM_LLM=live: потолок SIM_BUDGET_USD задаётся явно (дефолта нет)")
+MAX_LIVE_CALLS = int(os.environ.get("SIM_MAX_LIVE_CALLS", "800"))   # второй предел: если usage не пришёл
 s.wappi_base_url = "http://127.0.0.1:9"
 WEBHOOK_SECRET = "sim-secret"           # как на проде: секрет задан (sale_check без него молчит)
 s.webhook_secret = WEBHOOK_SECRET
@@ -116,6 +119,11 @@ s.llm_daily_budget_usd = 0.0           # свой потолок ниже; су�
 s.llm_model_main = os.environ.get("SIM_MODEL_MAIN", "anthropic/claude-sonnet-4.6")   # как на проде
 s.llm_model_cheap = os.environ.get("SIM_MODEL_CHEAP", "anthropic/claude-haiku-4.5")
 if DB_URL:
+    # Защита от чужой базы (ревью 30.11): только стендовая база sim на sim-db/localhost.
+    from urllib.parse import urlparse as _up
+    _u = _up(DB_URL.replace("+asyncpg", ""))
+    if _u.hostname not in ("sim-db", "localhost", "127.0.0.1") or (_u.path or "").strip("/") != "sim":
+        raise SystemExit(f"ПРЕДОХРАНИТЕЛЬ: SIM_DATABASE_URL не стендовая база (host={_u.hostname}, db={_u.path})")
     s.database_url = DB_URL
     s.panel_backend = "postgres"
     s.crm_backend = "postgres"
@@ -267,7 +275,7 @@ def _stub_text(system: str, messages: list[dict]) -> str:
 async def _sim_create(self, *, model, max_tokens, temperature=None, system, tools, messages,
                       cacheable_system=True):
     if LLM_MODE == "live" and LIVE.get():
-        if SPEND["usd"] >= BUDGET_USD:
+        if SPEND["usd"] >= BUDGET_USD or SPEND["calls_live"] >= MAX_LIVE_CALLS:
             SPEND["refused_budget"] += 1
             raise RuntimeError("sim: потолок денег на LLM исчерпан")
         resp = await _real_create(self, model=model, max_tokens=max_tokens, temperature=temperature,
