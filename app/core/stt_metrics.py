@@ -27,7 +27,8 @@ _FIELDS = ("received", "ok", "empty", "errors", "cache_hits", "lock_waits",
 # Признаки эвристик guard'а — нужны при калибровке, чтобы видеть, ЧТО именно сработало.
 _GUARD_REASONS = ("empty", "foreign_alphabet", "glued", "repeat", "llm")
 _ERROR_CODES = {"insufficient_quota", "401", "403", "429", "timeout", "download", "other"}
-_BOT_NAMES = {"frunze_tours": "Адеми", "frunze_tours_sezim": "Айсина", "getvisa": "GetVisa"}
+_BOT_NAMES = {"frunze_tours": "Адеми", "frunze_tours_sezim": "Айсина",
+              "frunze_tours_dilya": "Диля", "getvisa": "GetVisa"}
 
 
 def _redis() -> Any:

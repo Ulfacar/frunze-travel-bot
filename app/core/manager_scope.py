@@ -15,6 +15,9 @@ BOT_SCOPE_BY_MANAGER: dict[str, set[str]] = {
     "сезим": {"frunze_tours_sezim"},
     "aisina": {"frunze_tours_sezim", "frunze_tours_tg"},
     "айсина": {"frunze_tours_sezim", "frunze_tours_tg"},
+    # Диля — третий туровый номер +996551660009 (Wappi Frunze-travel3), с 30.11.2026.
+    "dilya": {"frunze_tours_dilya", "frunze_tours_tg"},
+    "диля": {"frunze_tours_dilya", "frunze_tours_tg"},
     "medina": {"getvisa", "getvisa_tg"},
     "медина": {"getvisa", "getvisa_tg"},
     "eliza": {"getvisa", "getvisa_tg"},
@@ -27,8 +30,8 @@ BOT_SCOPE_BY_MANAGER: dict[str, set[str]] = {
     "гриша": {"getvisa", "getvisa_tg"},
     # Ответ заказчика 2.4 от 05.11.2026: сводку пилота видят Гриша, Даулет и Марсель.
     # Даулет — владелец бизнеса и заказчик по турам, своего направления виз у него нет.
-    "daulet": {"frunze_tours", "frunze_tours_sezim", "frunze_tours_tg"},
-    "даулет": {"frunze_tours", "frunze_tours_sezim", "frunze_tours_tg"},
+    "daulet": {"frunze_tours", "frunze_tours_sezim", "frunze_tours_dilya", "frunze_tours_tg"},
+    "даулет": {"frunze_tours", "frunze_tours_sezim", "frunze_tours_dilya", "frunze_tours_tg"},
     # Марсель отвечает за кыргызские (въездные) визы вместе с Элизой — уточнение
     # владельца 05.11.2026. Медина ведёт выездные. Маршрутизация лидов по этому
     # разделению — отдельная задача класса B, здесь только доступ к панели.

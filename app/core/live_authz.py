@@ -21,7 +21,8 @@ TAKE_COLLEAGUE_FLAG = "manager_can_take_colleague_dialog_enabled"
 # Fallback на случай, когда бот не зарегистрирован в рантайме (например, TG-бот без
 # токена в env): направление по известным id. Реестр ботов всегда в приоритете.
 _FALLBACK_DIRECTIONS = {
-    "frunze_tours": "tours", "frunze_tours_sezim": "tours", "frunze_tours_tg": "tours",
+    "frunze_tours": "tours", "frunze_tours_sezim": "tours", "frunze_tours_dilya": "tours",
+    "frunze_tours_tg": "tours",
     "getvisa": "visa", "getvisa_tg": "visa",
 }
 
