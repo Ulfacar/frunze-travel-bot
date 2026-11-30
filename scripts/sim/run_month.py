@@ -586,14 +586,23 @@ class World:
         async with get_sessionmaker()() as s2:
             creators = dict((await s2.execute(select(CalendarTask.created_by, func.count()).group_by(
                 CalendarTask.created_by))).all())
-            open_rows = (await s2.execute(select(CalendarTask.user_id).where(
+            # Исход — из БАЗЫ, а не из памяти симуляции: «Слился / не выходит на связь»
+            # снимается сам, когда клиент пишет снова, и касание тогда законно открыто.
+            from app.integrations.crm.db import Conversation
+            closed_open = (await s2.execute(select(func.count()).select_from(CalendarTask).join(
+                Conversation, Conversation.user_id == CalendarTask.user_id).where(
                 CalendarTask.status.in_(("planned", "rescheduled")), CalendarTask.created_by == "bot",
-                CalendarTask.comment.like("Касание %")))).scalars().all()
-        closed_open = sum(1 for u in open_rows if (self.by_uid.get(u) and self.by_uid[u].outcome_set in ("won", "lost")))
+                CalendarTask.comment.like("Касание %"),
+                Conversation.outcome.in_(("won", "lost"))))).scalar() or 0
         # Суточный лимит касаний — по суткам Бишкека (дефект 30.11: ночью выдавалась вторая порция).
+        # Задачи, переехавшие к другому менеджеру («Взять себе», переназначение), бюджет
+        # нового владельца не нарушают: бот их ему не создавал. Считаем только не переезжавшие.
+        from app.domain.models import CalendarTaskEvent
+        moved = select(CalendarTaskEvent.task_id).where(CalendarTaskEvent.event == "reassigned")
         async with get_sessionmaker()() as s3:
             touch_rows = (await s3.execute(select(CalendarTask.manager_id, CalendarTask.created_at).where(
-                CalendarTask.created_by == "bot", CalendarTask.comment.like("Касание %")))).all()
+                CalendarTask.created_by == "bot", CalendarTask.comment.like("Касание %"),
+                CalendarTask.id.notin_(moved)))).all()
         per_day: dict = {}
         for mgr, created in touch_rows:
             if created is None:
