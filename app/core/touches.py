@@ -32,6 +32,15 @@
 
 Флаг `visa_touch_tasks_enabled`, дефолт OFF. Направления — только те, что в
 `touch_funnels` (по умолчанию визы: это её направление).
+
+Симуляция месяца 30.11.2026 (`docs/sim/2026-11-30-itog.md`), три дефекта:
+1. суточный бюджет считался по `date(created_at)` в UTC, а день — по Бишкеку, и с 00:00
+   до 06:00 Бишкека менеджер получал вторую порцию (прод: у Элизы 106 касаний 12.11).
+   Исправлено без тумблера: это возврат к заявленному поведению «10 в день»;
+2. исход «Оплатил»/«Слился» не снимал уже созданные касания;
+3. касание ставилось клиенту, по которому у менеджера уже есть открытая задача на
+   сегодня или просроченная.
+2 и 3 — за тумблером `touch_hygiene_enabled`, дефолт OFF.
 """
 from __future__ import annotations
 
@@ -45,6 +54,9 @@ log = logging.getLogger(__name__)
 BISHKEK = timedelta(hours=6)          # задачи живут по календарному дню Бишкека
 FLAG = "visa_touch_tasks_enabled"
 CLOSE_FLAG = "auto_close_after_touches_enabled"
+HYGIENE_FLAG = "touch_hygiene_enabled"
+HYGIENE_ACTOR = "system:touch_outcome_closed"
+ACTIVE = ("planned", "rescheduled")
 TERMINAL_OUTCOMES = {"won", "lost"}
 # Причина из справочника панели (`router.LOST_REASONS`). Берём код, а не текст:
 # тексты менеджер ещё поправит, а код в отчёте «почему теряем» должен быть стабильным.
@@ -60,6 +72,16 @@ TOUCH_TEXTS = (
     "Здравствуйте! Хотели ещё раз уточнить, актуально ли для вас оформление визы. "
     "Если решите начать оформление, будем рады вам помочь!",
 )
+
+
+def bishkek_day_bounds(day: date) -> tuple[datetime, datetime]:
+    """Сутки Бишкека в UTC: [00:00 Бишкека, следующие 00:00 Бишкека).
+
+    `func.date(created_at)` здесь не годится: база отдаёт дату метки в UTC, и задача,
+    созданная в 01:00 Бишкека (19:00 UTC прошлого дня), попадала во ВЧЕРАШНИЙ счёт.
+    """
+    start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - BISHKEK
+    return start, start + timedelta(days=1)
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -104,7 +126,8 @@ def select_touch_targets(convs: list, now: datetime, cfg, *,
                          done_by_user: dict[str, int] | None = None,
                          today_by_owner: dict[str, int] | None = None,
                          last_touch_by_user: dict[str, object] | None = None,
-                         allowed_funnels: set[str] | None = None) -> list[dict]:
+                         allowed_funnels: set[str] | None = None,
+                         busy_users: set[str] | None = None) -> list[dict]:
     """Кому пора напомнить. Чистая функция: ни базы, ни сети.
 
     `done_by_user` — сколько касаний уже сделано по каждому диалогу (ключ `user_id`).
@@ -114,7 +137,12 @@ def select_touch_targets(convs: list, now: datetime, cfg, *,
     `today_by_owner` — сколько касаний менеджер уже получил СЕГОДНЯ. Без этого первое
     включение выдало бы Медине 201 задачу (замер 11.11.2026), и список дел перестал бы
     быть списком дел.
+
+    `busy_users` — клиенты, по которым человек уже поставил открытую задачу на сегодня
+    или просроченную: второе напоминание о том же человеке — шум (тумблер гигиены).
+    Отсекаются ДО бюджета, чтобы не съедать его.
     """
+    busy = busy_users or set()
     now = _aware(now) or datetime.now(timezone.utc)
     done_by_user = done_by_user or {}
     budget = dict(today_by_owner or {})
@@ -132,6 +160,8 @@ def select_touch_targets(convs: list, now: datetime, cfg, *,
         if getattr(c, "archived", False):
             continue
         if str(getattr(c, "outcome", "") or "") in TERMINAL_OUTCOMES:
+            continue
+        if busy and str(getattr(c, "user_id", "") or "") in busy:
             continue
         # Фильтра мусора здесь намеренно НЕТ, хотя ревью 12.11.2026 его предлагало.
         # Проверено: `leadstate.is_noise` для кандидата касания недостижим — он
@@ -273,11 +303,12 @@ async def _closed_today(sessionmaker, day) -> int:
     """Сколько диалогов бот закрыл сегодня. Журнал — единственный след автозакрытия."""
     from sqlalchemy import func, select
     from app.integrations.crm.db import AuditLog
+    start, end = bishkek_day_bounds(day)
     async with sessionmaker() as session:
         return int(await session.scalar(
             select(func.count()).select_from(AuditLog)
             .where(AuditLog.manager == "bot", AuditLog.action == "outcome",
-                   func.date(AuditLog.created_at) == day)) or 0)
+                   AuditLog.created_at >= start, AuditLog.created_at < end)) or 0)
 
 
 async def close_stale(now: datetime | None = None, *, sessionmaker=None,
@@ -354,12 +385,19 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     календаря, где виды задач перечислены руками.
     """
     from sqlalchemy import func, select
-    from app.domain.models import CalendarTask
+    from app.domain.models import CalendarTask, CalendarTaskEvent
     is_touch = (CalendarTask.created_by == "bot",
                 CalendarTask.comment.like("Касание %"))
+    start, end = bishkek_day_bounds(day)
+    # Касание, отменённое гигиеной по исходу, сделанным не считается: клиент мог
+    # вернуться (сброс авто-исхода) или менеджер — исправить ошибочный «Слился», и тогда
+    # касания должны пойти заново, а не «все три уже сделаны» (ревью 30.11).
+    hygiene_cancelled = select(CalendarTaskEvent.task_id).where(
+        CalendarTaskEvent.event == "cancelled", CalendarTaskEvent.actor == HYGIENE_ACTOR)
     async with sessionmaker() as session:
         by_user = (await session.execute(
-            select(CalendarTask.user_id, func.count()).where(*is_touch)
+            select(CalendarTask.user_id, func.count()).where(
+                *is_touch, CalendarTask.id.notin_(hygiene_cancelled))
             .group_by(CalendarTask.user_id))).all()
         # Бюджет считаем по дате СОЗДАНИЯ, а не по дате, на которую задача стоит.
         # Иначе его обходит обычное действие менеджера: «Перенести на завтра»
@@ -368,7 +406,9 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
         # (аудит 12.11.2026).
         today = (await session.execute(
             select(CalendarTask.manager_id, func.count())
-            .where(*is_touch, func.date(CalendarTask.created_at) == day)
+            # Сутки Бишкека, а не `date(created_at)` в UTC (симуляция 30.11.2026).
+            .where(*is_touch, CalendarTask.created_at >= start,
+                   CalendarTask.created_at < end)
             .group_by(CalendarTask.manager_id))).all()
         # Дата последнего касания по диалогу — чтобы следующее не ушло в тот же час.
         latest = (await session.execute(
@@ -377,6 +417,73 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     return ({str(u): int(c) for u, c in by_user if u},
             {str(m): int(c) for m, c in today if m},
             {str(u): d for u, d in latest if u and d})
+
+
+def _is_touch_clause():
+    from app.domain.models import CalendarTask
+    return (CalendarTask.created_by == "bot", CalendarTask.comment.like("Касание %"))
+
+
+async def _busy_users(sessionmaker, day) -> set[str]:
+    """Клиенты, по которым ЧЕЛОВЕК поставил открытую задачу на сегодня или раньше.
+
+    Только задачи людей: автозадачи бота (ночная заявка) лежат завалом — 2861 из 3133
+    просрочены на 24.11, — и если считать их, касания встали бы почти всем (ревью 30.11).
+    Смотрим на клиента, а не на менеджера: после передачи клиента задача прежнего
+    владельца тоже считается — напоминание о человеке уже есть в календаре.
+    """
+    from sqlalchemy import select
+    from app.domain.models import CalendarTask
+    async with sessionmaker() as session:
+        rows = (await session.scalars(
+            select(CalendarTask.user_id).distinct().where(
+                CalendarTask.status.in_(ACTIVE), CalendarTask.user_id != "",
+                CalendarTask.scheduled_date <= day,
+                CalendarTask.created_by != "bot"))).all()
+    return {str(u) for u in rows if u}
+
+
+async def cancel_for_finished(*, sessionmaker=None) -> int:
+    """Снять открытые касания у клиентов с исходом «Оплатил»/«Слился».
+
+    Новые касания таким клиентам и так не ставятся (`TERMINAL_OUTCOMES` в отборе), но
+    уже созданные висели: в симуляции месяца к концу — 10 штук. Отменяем, а не
+    закрываем как выполненные: менеджер не связывался, напоминание просто потеряло смысл.
+    Ловим исход из любого места (кнопка, автозакрытие, ИИ) — потому здесь, а не в
+    обработчике кнопки. Задачи, поставленные человеком, не трогаем.
+    """
+    from sqlalchemy import and_, exists, select
+    from app.core import flags
+    from app.domain.calendar_tasks import CalendarTaskService
+    from app.domain.models import CalendarTask
+    from app.integrations.crm.db import Conversation
+    if not await flags.get_flag(HYGIENE_FLAG, settings.touch_hygiene_enabled):
+        return 0
+    if sessionmaker is None:
+        from app.integrations.crm.db import get_sessionmaker
+        sessionmaker = get_sessionmaker()
+    finished = exists().where(and_(Conversation.user_id == CalendarTask.user_id,
+                                   Conversation.outcome.in_(tuple(TERMINAL_OUTCOMES))))
+    async with sessionmaker() as session:
+        ids = (await session.scalars(select(CalendarTask.id).where(
+            CalendarTask.status.in_(ACTIVE), CalendarTask.user_id != "",
+            *_is_touch_clause(), finished).limit(500))).all()
+    cancelled = 0
+    for task_id in ids:
+        try:
+            async with sessionmaker() as session:
+                task = (await session.scalars(select(CalendarTask).where(
+                    CalendarTask.id == task_id).with_for_update(skip_locked=True))).first()
+                if task is None or task.status not in ACTIVE:
+                    continue
+                await CalendarTaskService.cancel(session, task, actor=HYGIENE_ACTOR)
+                await session.commit()
+                cancelled += 1
+        except Exception:  # noqa: BLE001 — одна задача не держит остальные
+            log.warning("touch cancel failed task_id=%s", task_id, exc_info=True)
+    if cancelled:
+        log.info("touches cancelled for won/lost: %d", cancelled)
+    return cancelled
 
 
 async def run(now: datetime | None = None, *, sessionmaker=None) -> int:
@@ -402,10 +509,13 @@ async def run(now: datetime | None = None, *, sessionmaker=None) -> int:
 
     day = bishkek_today(now_dt)
     done_by_user, today_by_owner, last_touch_by_user = await _counts(sessionmaker, day)
+    busy = (await _busy_users(sessionmaker, day)
+            if await flags.get_flag(HYGIENE_FLAG, cfg.touch_hygiene_enabled) else None)
     convs = await get_conversation_store().all_conversations_light()
     targets = select_touch_targets(convs, now_dt, cfg, done_by_user=done_by_user,
                                    today_by_owner=today_by_owner,
-                                   last_touch_by_user=last_touch_by_user)
+                                   last_touch_by_user=last_touch_by_user,
+                                   busy_users=busy)
     if not targets:
         return 0
     created = 0
@@ -447,5 +557,9 @@ async def run_all(now: datetime | None = None, *, sessionmaker=None) -> None:
     Порядок важен: закрытие смотрит на число сделанных касаний, и если бы оно шло
     первым, клиент закрывался бы на один прогон раньше срока.
     """
+    try:
+        await cancel_for_finished(sessionmaker=sessionmaker)
+    except Exception:  # noqa: BLE001 — гигиена не должна ронять сами касания
+        log.warning("touch hygiene failed", exc_info=True)
     await run(now, sessionmaker=sessionmaker)
     await close_stale(now, sessionmaker=sessionmaker)

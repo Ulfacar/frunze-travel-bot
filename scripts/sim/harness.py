@@ -186,6 +186,11 @@ for _k in PROD_FLAGS_ON:
 for _k in PROD_FLAGS_OFF:
     if ":" not in _k and hasattr(s, _k):
         setattr(s, _k, False)
+# Проверка правки, которой на проде ещё нет: SIM_EXTRA_FLAGS=a,b включает тумблеры поверх прода.
+EXTRA_FLAGS = [k.strip() for k in os.environ.get("SIM_EXTRA_FLAGS", "").split(",") if k.strip()]
+for _k in EXTRA_FLAGS:
+    if hasattr(s, _k):
+        setattr(s, _k, True)
 
 # --- 3. Планировщик сам не стартует: джобы зовёт прогон по модельным часам --------------------
 from app.core import scheduler  # noqa: E402

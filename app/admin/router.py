@@ -292,6 +292,13 @@ def board_columns_for(funnel: str, *, by_direction: bool) -> list[tuple[str, str
 # Стадии-ключи = ключи колонок, чтобы карточка осталась в той колонке, куда её положили.
 COLUMN_TO_STAGE = {key: key for key, _ in BOARD_COLUMNS if key != "silent"}
 
+# Колонка «давние» (просьба Алана 30.11.2026): диалоги, где последнее сообщение старше
+# `board_stale_days`, уходят из рабочих колонок в отдельную последнюю, чтобы не мешать
+# новым и актуальным. Это НЕ стадия: в `COLUMN_TO_STAGE` её нет, перенос мышью туда
+# отклоняется, стадия диалога не меняется. Клиент написал снова — карточка сама
+# вернулась в свою колонку. Тумблер `board_stale_column_enabled`, дефолт OFF.
+STALE_COLUMN = "stale"
+
 # Палитра градиентов для аватаров (детерминированно по имени/номеру).
 AVATAR_GRADIENTS = [
     "linear-gradient(135deg,#2dd4bf,#0d9488)",
@@ -754,26 +761,39 @@ async def logout(request: Request):
 def _build_board(cards: list, now: datetime,
                  layout: list[tuple[str, str]] | None = None,
                  fresh_first: bool = False,
-                 column_cap: int = 0) -> tuple[list[dict], dict]:
+                 column_cap: int = 0,
+                 stale_days: int = 0) -> tuple[list[dict], dict]:
     """Колонки канбана (карточки обогащены и отсортированы: ждут дольше — наверх) + метрики.
 
     `layout` — набор колонок направления (`board_columns_for`). По умолчанию общий
     набор: так вызов остаётся совместимым, а поведение при флаге OFF — прежним.
     `column_cap` > 0 — в колонке рисуются первые N карточек (после сортировки);
     `total` колонки и метрики считаются по всем, `hidden` — сколько не нарисовано.
+    `stale_days` > 0 — карточки, где последнее сообщение старше N дней, идут в отдельную
+    последнюю колонку «Старше N дн.» (`STALE_COLUMN`), какой бы ни была стадия; кроме
+    «Требуют ответа» — те остаются в рабочих колонках.
     """
-    layout = layout or BOARD_COLUMNS
+    layout = list(layout or BOARD_COLUMNS)
+    stale_min = max(0, int(stale_days or 0)) * 1440
+    if stale_min:
+        layout.append((STALE_COLUMN, f"Старше {int(stale_days)} дн."))
     buckets: dict[str, list] = {key: [] for key, _ in layout}
     models = [_card_model(c, now) for c in cards]
     for m in models:
+        # «Требуют ответа» в давние НЕ уходят: это забытые клиенты, им место на виду
+        # (ревью 30.11). Остальное старше N дней — в последнюю колонку.
+        if (stale_min and not m["needs_reply"] and m.get("last_min") is not None
+                and m["last_min"] >= stale_min):
+            buckets[STALE_COLUMN].append(m)
+            continue
         column = "silent" if m["is_silent"] else STAGE_TO_COLUMN.get(m["stage"], "greeting")
         # Карточка со стадией, которой в наборе направления нет, не должна потеряться:
         # кладём её в первую колонку, как и неизвестную стадию.
         if column not in buckets:
             column = layout[0][0]
         buckets[column].append(m)
-    for col in buckets.values():
-        if fresh_first:
+    for key, col in buckets.items():
+        if fresh_first or key == STALE_COLUMN:   # в давних — свежие сверху всегда
             col.sort(key=_last_key)          # свежий последний ответ/вопрос — наверх
         else:
             col.sort(key=lambda m: m["sort_key"], reverse=True)  # дольше ждёт — наверх
@@ -1581,6 +1601,16 @@ FEATURE_FLAGS = {
                          + ("" if not settings.followup_enabled else
                             " | ⚠️ автодожим бота тоже включён — клиент получит два касания")),
     },
+    "touch_hygiene_enabled": {
+        "title": "Касания: не дублировать и снимать после исхода",
+        "desc": ("Симуляция месяца 30.11.2026. Два правила для касаний 1/3/6: (1) клиенту "
+                 "поставили «Оплатил» или «Слился» — открытые касания по нему отменяются; "
+                 "(2) касание не ставится, если по клиенту человек уже поставил открытую "
+                 "задачу на сегодня или просроченную (на проде было 9 таких пар). Задачи, "
+                 "поставленные человеком, не трогаем. Клиенту ничего не уходит."),
+        "default": lambda: settings.touch_hygiene_enabled,
+        "note": lambda: "",
+    },
     "panel_fresh_first_enabled": {
         "title": "Свежие лиды сверху (Входящие, Фокус, доска, поиск)",
         "desc": ("Показ Грише 14.11.2026: панель показывала старые лиды, а не свежие. "
@@ -1602,6 +1632,19 @@ FEATURE_FLAGS = {
                  "«Показать все» снимает обрезку. Ничего не скрывается из базы."),
         "default": lambda: settings.panel_board_column_cap_enabled,
         "note": lambda: f"N = {settings.panel_board_column_cap}",
+    },
+    "board_stale_column_enabled": {
+        "title": "Доска: давние диалоги — в отдельную колонку",
+        "desc": ("Просьба Алана 30.11.2026: диалоги старше месяца мешают новым и актуальным. "
+                 "С тумблером карточка, где последнее сообщение старше N дней, уходит из "
+                 "рабочих колонок в последнюю колонку «Старше N дн.» (там свежие сверху). "
+                 "Кроме «Требуют ответа» — забытые клиенты остаются на виду. Перетаскивать "
+                 "в эту колонку и из неё нельзя. "
+                 "Стадия, исход и переписка не меняются, ничего не архивируется; клиент "
+                 "написал снова — карточка сама вернулась в свою колонку. Метрики доски "
+                 "считаются по всем. Выключение возвращает прежний вид мгновенно."),
+        "default": lambda: settings.board_stale_column_enabled,
+        "note": lambda: f"N = {settings.board_stale_days}",
     },
     "board_columns_by_direction_enabled": {
         "title": "Колонки доски — свои для каждого направления",
@@ -2311,9 +2354,11 @@ async def board(funnel: str, request: Request, manager: dict = Depends(require_a
         funnel, by_direction=await _media_flag("board_columns_by_direction_enabled"))
     cap_on = await _media_flag("panel_board_column_cap_enabled")
     cap = max(1, int(settings.panel_board_column_cap or 50)) if cap_on and not show_all else 0
+    stale_on = await _media_flag("board_stale_column_enabled")
     columns, metrics = _build_board(
         cards, _now(), layout, fresh_first=await _media_flag("panel_fresh_first_enabled"),
-        column_cap=cap)
+        column_cap=cap,
+        stale_days=max(1, int(settings.board_stale_days or 30)) if stale_on else 0)
     return templates.TemplateResponse(request, "_board.html", {
         "funnel": funnel, "columns": columns, "metrics": metrics, "mine": mine,
         "show_all": 1 if (cap_on and show_all) else 0, "cap_on": cap_on,
@@ -3571,7 +3616,16 @@ async def set_stage(user_id: str, manager: dict = Depends(require_admin),
     target = COLUMN_TO_STAGE.get(stage)
     if target is None:
         raise HTTPException(status_code=400, detail="unknown column")
-    await _require_visible_conversation(user_id, manager)
+    conv = await _require_visible_conversation(user_id, manager)
+    if await _media_flag("board_stale_column_enabled"):
+        # Из колонки «давние» карточка мышью не уезжает (в JS она заперта). Сервер
+        # повторяет запрет: иначе стадия менялась бы, а карточка оставалась в давних —
+        # «не сработало», и повтор менял стадию ещё раз (ревью 30.11).
+        card = _card_model(conv, _now())
+        stale_min = max(1, int(settings.board_stale_days or 30)) * 1440
+        if (not card["needs_reply"] and card["last_min"] is not None
+                and card["last_min"] >= stale_min):
+            raise HTTPException(status_code=409, detail="stale card: stage is not changed by drag")
     await get_conversation_store().update_meta(user_id, stage=target)
     await get_conversation_store().add_audit(manager["login"], "stage", user_id, target)
     return PlainTextResponse("ok")

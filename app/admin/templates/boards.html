@@ -36,6 +36,8 @@
     .col[data-col="manager"] .dot { background: var(--warm); color: var(--warm); }
     .col[data-col="silent"] .dot { background: var(--amber); color: var(--amber); }
     .col[data-col="follow_up"] .dot { background: var(--hot); color: var(--hot); }
+    .col[data-col="stale"] .dot { background: var(--faint); color: var(--faint); }
+    .col[data-col="stale"] { opacity: .75; }
     .count { background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
              font-family: var(--mono); font-size: 11px; font-weight: 700; min-width: 20px; height: 19px; padding: 0 6px;
              border-radius: 20px; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
@@ -1072,8 +1074,11 @@
       if (typeof Sortable === 'undefined') return;
       document.querySelectorAll('#board .board .col').forEach(function (col) {
         if (col._sortable) return;                 // уже инициализирована
+        // «Давние» (board_stale_column_enabled) — не стадия: туда и оттуда не тащим.
+        var stale = col.getAttribute('data-col') === 'stale';
         col._sortable = Sortable.create(col, {
-          group: 'board', draggable: '.card', filter: '.card-archive', preventOnFilter: true, animation: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)',
+          group: stale ? { name: 'board', pull: false, put: false } : 'board',
+          sort: !stale, draggable: '.card', filter: '.card-archive', preventOnFilter: true, animation: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)',
           fallbackTolerance: 6,
           // Тач (M2, 02.10.2026): без задержки палец, ведущий страницу, утаскивал
           // карточку — канбан нельзя было просто прокрутить. Мышь не трогаем,

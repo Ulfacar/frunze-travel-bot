@@ -590,10 +590,29 @@ class World:
                 CalendarTask.status.in_(("planned", "rescheduled")), CalendarTask.created_by == "bot",
                 CalendarTask.comment.like("Касание %")))).scalars().all()
         closed_open = sum(1 for u in open_rows if (self.by_uid.get(u) and self.by_uid[u].outcome_set in ("won", "lost")))
+        # Суточный лимит касаний — по суткам Бишкека (дефект 30.11: ночью выдавалась вторая порция).
+        async with get_sessionmaker()() as s3:
+            touch_rows = (await s3.execute(select(CalendarTask.manager_id, CalendarTask.created_at).where(
+                CalendarTask.created_by == "bot", CalendarTask.comment.like("Касание %")))).all()
+        per_day: dict = {}
+        for mgr, created in touch_rows:
+            if created is None:
+                continue
+            created = created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+            key = (mgr, created.astimezone(BISHKEK).date())
+            per_day[key] = per_day.get(key, 0) + 1
+        from app.config import settings as _cfg
+        limit = int(getattr(_cfg, "touch_daily_limit", 10) or 0)
+        touch_max = max(per_day.values(), default=0)
+        if limit and touch_max > limit:
+            worst = max(per_day, key=per_day.get)
+            L.bad("touch_daily_limit", f"{today}: {worst[0]} {worst[1]} — {touch_max} касаний > {limit}")
+        else:
+            L.ok("touch_daily_limit")
         if dup:
             L.bad("task_duplicates", f"{today}: {len(dup)} дублей, пример {tuple(dup[0])}")
         return {"planned": planned, "overdue": overdue, "by_status": by_status, "created_by": creators,
-                "open_touches_of_won_lost": closed_open}
+                "open_touches_of_won_lost": closed_open, "touch_max_per_manager_day": touch_max}
 
     async def unassigned_visa(self, now):
         n = 0

@@ -513,6 +513,10 @@ class Settings(BaseSettings):
     # Метрики считаются по всем карточкам. Дефолт OFF.
     panel_board_column_cap_enabled: bool = False
     panel_board_column_cap: int = 50
+    # Просьба Алана 30.11.2026: диалоги, где последнее сообщение старше N дней, — в
+    # отдельную последнюю колонку доски, чтобы не мешали новым. Стадия не меняется. OFF.
+    board_stale_column_enabled: bool = False
+    board_stale_days: int = 30
     panel_pilot_summary_enabled: bool = False
     panel_direction_leads: dict[str, list[str]] = {}
     # Ответы заказчика 2.1 и 2.2 от 05.11.2026. Два ОТДЕЛЬНЫХ флага, оба OFF — чтобы
@@ -639,6 +643,10 @@ class Settings(BaseSettings):
     auto_stage_on_manager_reply_enabled: bool = False
     auto_stage_funnels: list[str] = ["visa"]   # её правка про визы; туры отдельно
     visa_touch_tasks_enabled: bool = False
+    # Гигиена касаний (симуляция 30.11.2026): исход «Оплатил»/«Слился» снимает открытые
+    # касания; касание не ставится, если по клиенту человек уже поставил открытую задачу на
+    # сегодня или просроченную. Дефолт OFF.
+    touch_hygiene_enabled: bool = False
     # Автозадача бота «позвонить» закрывается, когда менеджер написал клиенту после её
     # создания (`app/core/task_autoclose.py`). Дефолт OFF; завал 28.11.2026: 4723 задачи.
     task_autoclose_on_reply_enabled: bool = False
