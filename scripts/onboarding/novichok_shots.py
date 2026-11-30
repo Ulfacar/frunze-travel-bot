@@ -36,7 +36,8 @@ PROD_ON_2811 = ("manager_sees_direction_cases_enabled",
                 "auto_stage_on_manager_reply_enabled",
                 "reassign_moves_tasks_enabled",
                 "authz_enforce_enabled",
-                "panel_reports_enabled")
+                "panel_reports_enabled",
+                "panel_pilot_summary_enabled")   # сводка пилота ON на проде с 11.11, видят только админы
 
 
 # ======================================================================================
@@ -265,6 +266,39 @@ def run_shots(only):
         pg = S.page(br, vp=S.MOB, user="medina")
         S.settle(pg)
         S.shot(pg, "n12-tel-glavnaya")
+        pg.context.close()
+
+    # --- для инструкций руководителям (docs/onboarding/dlya-*.md): полный вход grisha-admin
+    @step("o01", "меню полного входа (grisha-admin): «Ещё»")
+    def o01(br):
+        pg = S.page(br, user="grisha-admin")
+        S.settle(pg)
+        pg.locator("details.more-nav > summary").first.click()
+        pg.wait_for_timeout(400)
+        pop = pg.locator("details.more-nav .more-pop").first
+        print("  more:", pop.inner_text().replace("\n", " | "))
+        S.mark(pg, [pop.locator("a", has_text="Сводка пилота"),
+                    pop.locator("a", has_text="Отчёты"),
+                    pop.locator("a", has_text="Статус системы")], ["1", "2", "3"])
+        S.shot(pg, "o01-admin-menyu-eschyo")
+        pg.context.close()
+
+    @step("o02", "сводка пилота (grisha-admin)")
+    def o02(br):
+        pg = S.page(br, user="grisha-admin")
+        r = pg.goto(B + "/admin/pilot-summary?direction=visa&period=week")
+        S.settle(pg)
+        print("  pilot status:", r.status)
+        S.shot(pg, "o02-svodka-pilota", full=True)
+        pg.context.close()
+
+    @step("o03", "отчёты по турам (daulet)")
+    def o03(br):
+        pg = S.page(br, user="daulet")
+        r = pg.goto(B + "/admin/reports?direction=tours")
+        S.settle(pg)
+        print("  reports status:", r.status)
+        S.shot(pg, "o03-otchety-tury", full=True)
         pg.context.close()
 
     with sync_playwright() as p:

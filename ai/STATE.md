@@ -9,6 +9,18 @@
 - Ревью — Fable, без кросс-вендора: FIX_REQUIRED по инструменту → исправлено `ff1dc47`.
 - Дальше: показать Алану; починка дефекта лимита — отдельная задача после его слова.
 
+# 30.11.2026 (вечер) — инструкции разделены по ролям (класс M, только документы)
+
+- `docs/onboarding/README.md` — кому какая. Сотрудники: `dlya-sotrudnikov-vizy.md` (бывшая
+  `instrukciya-dlya-novichka.md`, без туров), `dlya-sotrudnikov-tury.md` (новая, в том же стиле).
+  Руководители: `dlya-grishi.md`, `dlya-dauleta.md`, `dlya-marselya.md`.
+- Новые снимки o01–o03 (`novichok_shots.py`, стенд :8113; сводка пилота включена на стенде как на проде).
+- Страницы (приватные, открыть доступ — Алан): визы https://claude.ai/artifact/8Uw28AcJFRf5benzoW7PxD,
+  туры https://claude.ai/artifact/CvXLxNFtGpS9G4ptWpbxzG, Гриша https://claude.ai/artifact/2zazWHCLkz5CNSTZnaeQxo,
+  Даулет https://claude.ai/artifact/VXwUjgwNn6iCVt2yhBTyR1, Марсель https://claude.ai/artifact/Uj7rxgoNW31KC4pL5YFxjp.
+- Из визовой убрано «не больше 10 касаний в день» — на проде лимит не работает (запись выше).
+- Проверено: все картинки на месте (5 страниц, 0 пропусков). pytest не гонялся — код не менялся.
+
 # 30.11.2026 (день) — инструкция «для новичка» с картинками (класс M, только документы)
 
 - `docs/onboarding/instrukciya-dlya-novichka.md` — пошагово для людей, далёких от ПК: азы
