@@ -605,6 +605,7 @@ async def run(args):
     from app.domain.models import DomainBase
     from app.integrations.crm import db as crm_db
 
+    print("python-side timestamps:", H.python_side_timestamps(), flush=True)
     bad = H.self_check()
     if bad:
         raise SystemExit("ПРЕДОХРАНИТЕЛЬ: " + "; ".join(bad))

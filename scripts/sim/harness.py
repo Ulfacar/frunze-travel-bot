@@ -333,3 +333,41 @@ def self_check() -> list[str]:
     if s.wappi_token:
         bad.append("wappi_token не пуст")
     return bad
+
+
+# --- 8. Модельные часы и для базы ------------------------------------------------------------------
+# time-machine подменяет часы только в Python. Колонки с server_default=now() Postgres заполнял бы
+# НАСТОЯЩИМ временем, и всё, что зависит от даты создания карточки/сообщения, считалось бы криво
+# (первый серверный прогон: «новых лидов за день» 0 на каждый день). Для стенда даты ставит Python.
+def python_side_timestamps() -> int:
+    from datetime import datetime as _dt, timezone as _tz
+    from sqlalchemy import ColumnDefault
+    from app.domain.models import DomainBase
+    from app.integrations.crm import db as crm_db
+
+    def _now():
+        return _dt.now(_tz.utc)
+
+    n = 0
+    for md in (crm_db.Base.metadata, DomainBase.metadata):
+        for table in md.tables.values():
+            for col in table.columns:
+                sd = getattr(col.server_default, "arg", None)
+                if sd is not None and "now" in str(sd).lower():
+                    if col.default is None:
+                        col.default = ColumnDefault(_now)
+                        col.default._set_parent_with_dispatch(col)
+                        n += 1
+                    if col.onupdate is not None and "now" in str(getattr(col.onupdate, "arg", "")).lower():
+                        col.onupdate = ColumnDefault(_now, for_update=True)
+                        col.onupdate._set_parent_with_dispatch(col)
+    return n
+
+
+# --- 9. Подложенная поломка (проверка, что прогон не слеп) -----------------------------------------
+# SIM_MUTANT=scope — менеджер видит все направления. Прогон обязан дать FAIL по authz.
+if os.environ.get("SIM_MUTANT") == "scope":
+    from app.core import manager_scope as _ms
+    _ms.conversation_in_scope = lambda bot_id, user_id, scope: True
+    import app.admin.router as _ar
+    _ar._can_view_conversation = lambda conv, manager: True     # главный сторож видимости
