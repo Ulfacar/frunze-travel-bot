@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import math
 import re
@@ -73,6 +74,8 @@ async def _load_new_look(request: Request) -> None:
     # ДО ветки кеша вида: она выходит из функции раньше — так 28.11 терялись «Отчёты».
     from app import assistant as _assistant
     request.state.assistant_on = await _assistant.allowed(current_manager(request))
+    request.state.send_once_on = (not settings.crm_standalone_enabled
+                                  and await _media_flag("panel_send_once_enabled"))
     if (_look_cache["key"] == key and _look_cache["new_look"] is not None
             and now - float(_look_cache["at"]) < _LOOK_TTL):
         request.state.new_look = bool(_look_cache["new_look"])
@@ -193,6 +196,7 @@ def _chrome(request: Request) -> dict:
             "manual_lead_on": bool(getattr(request.state, "manual_lead_on", False)),
             # Статус «неизвестно» у ручного сообщения (MSG-02) — `app/admin/send_unknown.py`.
             "send_unknown_on": bool(getattr(request.state, "send_unknown_on", False)),
+            "send_once_on": bool(getattr(request.state, "send_once_on", False)),
             # «Архив Битрикса» в «Ещё» у админа — `app/admin/bitrix_archive.py`.
             "bitrix_archive_on": bool(getattr(request.state, "bitrix_archive_on", False)),
             # «Сводка пилота» — полному админу и руководителю направления (`pilot_summary.py`).
@@ -1523,6 +1527,14 @@ FEATURE_FLAGS = {
         "default": lambda: settings.panel_manual_lead_enabled,
         "note": lambda: "",
     },
+    "panel_send_once_enabled": {
+        "title": "Текст из панели: одна отправка на форму",
+        "desc": ("Повтор формы возвращает сохранённый результат. Таймаут и пустой ID "
+                 "WhatsApp — неизвестный исход. Только обычная панель и текст; "
+                 "PostgreSQL хранит ключ после рестарта."),
+        "default": lambda: settings.panel_send_once_enabled,
+        "note": lambda: "",
+    },
     "panel_send_unknown_status_enabled": {
         "title": "«Неизвестно, дошло ли» вместо «не доставлено»",
         "desc": ("Если WhatsApp не ответил вовремя или оборвал связь уже после отправки, "
@@ -2730,6 +2742,7 @@ async def _render_conversation(user_id: str, request: Request, manager: dict, *,
     can_take_colleague = bool(busy_by) and not is_full_admin and await take_colleague_enabled()
     return templates.TemplateResponse(request, "_conversation.html", {
         "c": conv,
+        "send_form_key": secrets.token_hex(16),
         "media_view_on": await _media_flag("panel_media_view_enabled"),
         "send_media_on": await _media_flag("panel_send_media_enabled"),
         "send_media_max_mb": settings.panel_send_media_max_mb,
@@ -3233,6 +3246,13 @@ async def send_message(user_id: str, request: Request, manager: dict = Depends(r
         raise HTTPException(status_code=404, detail="conversation not found")
     outcome = "empty"
     strict = settings.crm_standalone_enabled and settings.crm_data_mode == "bot"
+    once = (not settings.crm_standalone_enabled
+            and await _media_flag("panel_send_once_enabled"))
+    if text and once and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", (send_key or "").strip()):
+        resp = await _render_conversation(
+            user_id, request, manager, notice="Форма устарела — обновите страницу и отправьте ещё раз.")
+        resp.headers["X-Action-Outcome"] = "denied"
+        return resp
     idem, bot = "", None
     if text and strict:
         # CRM на данных бота (предаудит B3/M6): только WhatsApp, профиль строго бота диалога,
@@ -3256,6 +3276,23 @@ async def send_message(user_id: str, request: Request, manager: dict = Depends(r
         if not allowed:
             resp = await _render_conversation(user_id, request, manager, notice=deny_notice)
             resp.headers["X-Action-Outcome"] = "denied"
+            return resp
+        if once:
+            from app.admin import send_unknown
+            # Не обрезаем user_id/ключ: длинные идентификаторы не должны коллидировать.
+            idem = "panel-send:" + hashlib.sha256(
+                (user_id + "\0" + send_key.strip()).encode()).hexdigest()
+
+            async def prepare():
+                await _set_intercept(user_id, True)
+                await panel.update_meta(user_id, assigned_to=manager["login"])
+                await panel.add_audit(manager["login"], "send", user_id, text[:120])
+                if _whatsapp_unconfigured(conv):
+                    raise ValueError("WhatsApp channel is not configured")
+
+            outcome = await send_unknown.send_panel_once(panel, conv, text, idem, prepare)
+            resp = await _render_conversation(user_id, request, manager)
+            resp.headers["X-Action-Outcome"] = outcome
             return resp
         if strict:
             # Атомарный захват ключа: повтор (двойной клик, потерянный ответ) не уходит клиенту

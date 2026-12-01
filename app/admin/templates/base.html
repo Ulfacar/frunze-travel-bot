@@ -16,10 +16,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Frunze — панель{% endblock %}</title>
-  {% block external_scripts %}<script src="{% if standalone_crm %}/crm-static/htmx-1.9.12.min.js{% else %}https://unpkg.com/htmx.org@1.9.12{% endif %}"></script>{% endblock %}{% if crm_bot_mode %}<script>
-/* CRM на данных бота: CSP запрещает eval, поэтому hx-on и фильтры опроса htmx здесь не работают.
-   Ключ отправки — один на сообщение; меняется только после ответа sent/failed, так что повтор
-   после потерянного ответа уходит с тем же ключом и сервер его отбрасывает. */
+  {% block external_scripts %}<script src="{% if standalone_crm %}/crm-static/htmx-1.9.12.min.js{% else %}https://unpkg.com/htmx.org@1.9.12{% endif %}"></script>{% endblock %}<script>
+/* Обработчик активен только на формах data-send-key (CRM или флаг M2).
+   Устанавливается сразу: флаг могут включить после загрузки страницы, до HTMX-опроса.
+   Ключ меняется после известного результата; при потере HTTP-ответа сохраняется. */
 (function () {
   if (window.__crmBotMode) return; window.__crmBotMode = true;
   function newKey() { return crypto.randomUUID().replace(/-/g, ''); }
@@ -34,7 +34,7 @@
     if (!f || !f.matches || !f.matches('form[data-send-key]')) return;
     var o = e.detail.xhr && e.detail.xhr.getResponseHeader('X-Action-Outcome');
     // duplicate: сообщение уже принято раньше — новое сообщение обязано получить новый ключ.
-    if (e.detail.successful && (o === 'sent' || o === 'failed' || o === 'duplicate')) {
+    if (e.detail.successful && (o === 'sent' || o === 'failed' || o === 'duplicate' || (f.hasAttribute('data-panel-send-once') && ['unknown', 'delivered', 'read'].includes(o)))) {
       f.reset(); var i = f.querySelector('input[name=send_key]'); if (i) i.value = newKey();
     }
   });
@@ -49,7 +49,7 @@
     if (skip) e.preventDefault();
   });
 })();
-</script>{% endif %}
+</script>
   {% if new_look %}
   <script>
     // Тему ставим ДО первой отрисовки: иначе ночью экран успевает мигнуть белым.
