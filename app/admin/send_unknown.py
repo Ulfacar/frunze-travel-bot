@@ -101,3 +101,50 @@ async def retryable(status: str, *, confirmed: bool) -> bool:
     if status == "failed":
         return True
     return status == "unknown" and confirmed and await enabled()
+
+
+async def send_panel_once(panel, conv, text: str, key: str, prepare) -> str:
+    """M2: только текст обычной панели при panel_send_once_enabled.
+
+    Блокировка покрывает попытку и результат. Сохранённый pending без владельца
+    означает аварию: возвращаем unknown, не повторяем внешний эффект.
+    Старый флаг MSG-02 для этой ветки не нужен; прочие пути не меняются.
+    """
+    from app.channels import outbound
+    from app.channels.wappi import SendOutcomeUnknown
+    from app.core.own_outbound import mark_own
+
+    async with panel.panel_send_lock(key):
+        mid, created = await panel.add_message_once(
+            conv.user_id, "manager", text, idempotency_key=key, status="pending")
+        if not created:
+            status = await panel.message_status(mid)
+            if status in (None, "", "pending"):
+                status = "unknown"
+                await panel.mark_message_status(message_id=mid, status=status)
+            return status
+        attempted = False
+        try:
+            await prepare()
+            attempted = True
+            provider = await outbound.send_to_client(
+                conv.channel, conv.bot_id, conv.chat_id or conv.user_id, text,
+                **({"unknown_without_id": True} if conv.channel == "whatsapp" else {}))
+            if conv.channel == "whatsapp" and not (provider or "").strip():
+                raise SendOutcomeUnknown("Wappi did not confirm acceptance")
+            mark_own(provider)
+            await panel.mark_message_status(
+                message_id=mid, status="sent", set_provider_msg_id=provider or None)
+            return "sent"
+        except asyncio.CancelledError:
+            await asyncio.shield(panel.mark_message_status(message_id=mid, status="unknown"))
+            raise
+        except Exception as exc:
+            # После начала вызова только известный отказ доказывает неотправку.
+            status = classify(exc)
+            known_refusal = isinstance(exc, _NOT_SENT) or (
+                isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500)
+            if attempted and not known_refusal:
+                status = "unknown"
+            await panel.mark_message_status(message_id=mid, status=status)
+            return status

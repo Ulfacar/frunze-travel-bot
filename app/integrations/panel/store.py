@@ -12,6 +12,9 @@ Read-методы возвращают простые dataclass-вью (Conversa
 """
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -159,6 +162,7 @@ class MemoryConversationStore:
 
     def __init__(self) -> None:
         self._conv: dict[str, ConversationView] = {}
+        self._send_locks: dict[str, asyncio.Lock] = {}
         self._mid = 0
         self._audit: list[dict] = []
 
@@ -240,6 +244,16 @@ class MemoryConversationStore:
                 if m.id == message_id:
                     m._idem = idempotency_key  # type: ignore[attr-defined]
                     return
+
+    @asynccontextmanager
+    async def panel_send_lock(self, key: str):
+        # Memory — только однопроцессные тесты/демо, без персистентности.
+        async with self._send_locks.setdefault(key, asyncio.Lock()):
+            yield
+
+    async def message_status(self, message_id: int) -> str | None:
+        return next((m.status for c in self._conv.values() for m in c.messages
+                     if m.id == message_id), None)
 
     async def add_message_once(self, user_id: str, sender: str, text: str, *,
                                idempotency_key: str, **fields) -> tuple[int, bool]:
@@ -595,6 +609,32 @@ class PostgresConversationStore:
             await session.execute(update(ConvMessage).where(ConvMessage.id == message_id)
                                   .values(idempotency_key=idempotency_key))
             await session.commit()
+
+    @asynccontextmanager
+    async def panel_send_lock(self, key: str):
+        """Блокировка всей попытки M2; рестарт освобождает её.
+
+        Соединение блокировки отделяем от пула: и владельцы разных ключей, и
+        ожидающие дубли должны оставлять пул свободным для записи результата.
+        При выходе session закрывает отделённое соединение и откатывает транзакцию.
+        Пространство ключей отличается от блокировки вставки add_message_once.
+        """
+        from sqlalchemy import text as sql
+        async with self._sm()() as session:
+            if session.bind.dialect.name != "postgresql":
+                raise RuntimeError("panel_send_once requires PostgreSQL")
+            connection = await session.connection()
+            connection.sync_connection.detach()
+            await session.execute(sql(
+                "SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"
+            ), {"k": "panel-attempt:" + key})
+            yield
+
+    async def message_status(self, message_id: int) -> str | None:
+        from app.integrations.crm.db import ConvMessage
+        async with self._sm()() as session:
+            return await session.scalar(select(ConvMessage.status).where(
+                ConvMessage.id == message_id))
 
     async def add_message_once(self, user_id: str, sender: str, text: str, *,
                                idempotency_key: str, channel: str = "", bot_id: str = "",

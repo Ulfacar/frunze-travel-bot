@@ -324,8 +324,8 @@
   {% if client_notes %}{% include "_client_notes.html" %}{% endif %}
 
   <form class="composer chat-composer" id="composer-{{ c.user_id }}" hx-preserve="true"
-        hx-post="/admin/conversation/{{ c.user_id }}/send" hx-target="#chat" hx-swap="innerHTML"{% if crm_bot_mode %} hx-sync="this:drop" data-send-key="1"{% endif %}
-        {% if not crm_bot_mode %}hx-on::after-request="if(event.detail.successful && ['sent','failed'{% if send_unknown_on %},'unknown'{% endif %}].includes(event.detail.xhr.getResponseHeader('X-Action-Outcome'))) this.reset()"{% endif %}>{% if crm_bot_mode %}<input type="hidden" name="send_key" value="">{% endif %}
+        hx-post="/admin/conversation/{{ c.user_id }}/send" hx-target="#chat" hx-swap="innerHTML"{% if crm_bot_mode or send_once_on %} hx-sync="this:drop" data-send-key="1"{% if send_once_on %} data-panel-send-once="1"{% endif %}{% endif %}
+        {% if not crm_bot_mode and not send_once_on %}hx-on::after-request="if(event.detail.successful && ['sent','failed'{% if send_unknown_on %},'unknown'{% endif %}].includes(event.detail.xhr.getResponseHeader('X-Action-Outcome'))) this.reset()"{% endif %}>{% if crm_bot_mode or send_once_on %}<input type="hidden" name="send_key" value="{% if send_once_on %}{{ send_form_key }}{% endif %}">{% endif %}
     <div class="chat-quick-replies{% if simple_on %} is-simple{% endif %}" aria-label="Быстрые ответы" tabindex="0">
       {% if simple_on and not crm_bot_mode %}<button type="button" class="chat-chip chat-chip-ai" data-user-id="{{ c.user_id }}" onclick="suggestChatReply(this.dataset.userId, this)" title="Бот напишет черновик в поле ответа. Проверьте перед отправкой">{{ chat_icon('spark') }} Подсказать ответ</button>{% endif %}
       {% for label, text in quick_replies.items() %}
@@ -625,8 +625,8 @@
      а при переключении на другой диалог рендерится свежее пустое поле. #}
   </div>
   <form class="composer" id="composer-{{ c.user_id }}" hx-preserve="true"
-        hx-post="/admin/conversation/{{ c.user_id }}/send"{% if crm_bot_mode %} hx-sync="this:drop" data-send-key="1"{% endif %}
-        hx-target="#chat" hx-swap="innerHTML"{% if not crm_bot_mode %} hx-on::after-request="this.reset()"{% endif %}>{% if crm_bot_mode %}<input type="hidden" name="send_key" value="">{% endif %}
+        hx-post="/admin/conversation/{{ c.user_id }}/send"{% if crm_bot_mode or send_once_on %} hx-sync="this:drop" data-send-key="1"{% if send_once_on %} data-panel-send-once="1"{% endif %}{% endif %}
+        hx-target="#chat" hx-swap="innerHTML"{% if not crm_bot_mode and not send_once_on %} hx-on::after-request="this.reset()"{% endif %}>{% if crm_bot_mode or send_once_on %}<input type="hidden" name="send_key" value="{% if send_once_on %}{{ send_form_key }}{% endif %}">{% endif %}
     <textarea name="text" rows="2" placeholder="Ответить клиенту…" autocomplete="off" aria-label="Ответить клиенту"></textarea>
     <button class="btn btn-brand" type="submit" aria-label="Отправить">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>

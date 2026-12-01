@@ -488,6 +488,7 @@ class Settings(BaseSettings):
     # ТЗ TASK-04: «Передать менеджеру…» переносит и открытые задачи клиента. OFF.
     reassign_moves_tasks_enabled: bool = False
     # ТЗ MSG-02: таймаут/обрыв после отправки — «неизвестно», повтор только с подтверждением. OFF.
+    panel_send_once_enabled: bool = False  # M2: текст обычной панели
     panel_send_unknown_status_enabled: bool = False
     # Страница «Архив Битрикса» (поиск старого клиента по телефону в JSONL-архиве,
     # `scripts/bitrix_archive_export.py`). Каталог архива на сервере. OFF; только админ.
