@@ -359,40 +359,13 @@ async def _record_llm_usage(model: str, resp: object, state: DialogState) -> Non
 
 # ---------------- Туры ----------------
 def _render_cards_for_state(found, state: DialogState) -> list[str]:
-    """Карточки подборки из сырых отелей. Любой сбой рендера гасим: ход важнее формата.
-
-    Рейсы берём из `state.pending_tour_flights`, а не параметром: сигнатура этой функции
-    — контракт для подмены в тестах, и расширять его ради необязательных данных значит
-    ломать все существующие моки.
-    """
+    """Карточки подборки из сырых отелей. Любой сбой рендера гасим: ход важнее формата."""
     try:
         from app.integrations.tourvisor.cards import render_cards
-        return render_cards(found.hotels, departure=found.departure,
-                            flights=state.pending_tour_flights)
+        return render_cards(found.hotels, departure=found.departure)
     except Exception:  # noqa: BLE001
         logger.warning("tour cards render failed (key=%s)", state.user_id, exc_info=True)
         return []
-
-
-async def _flights_for_state(found, state: DialogState) -> dict[str, dict]:
-    """Перелёты по турам подборки — только при включённом тумблере.
-
-    Стоит дорого: замер на проде 02.10.2026 — пять туров 18–22 с против 4 с на весь
-    нынешний подбор. Владелец выбрал полную карточку, зная цену ожидания. Сбой или
-    таймаут не авария: карточки уйдут без рейсов.
-    """
-    try:
-        if not await flags.get_flag("tour_flights_enabled", settings.tour_flights_enabled):
-            return {}
-        from app.integrations.tourvisor.cards import picked_tour_ids
-        from app.integrations.tourvisor.client import TourVisorClient
-        tour_ids = picked_tour_ids(found.hotels)
-        if not tour_ids:
-            return {}
-        return await TourVisorClient().flights_for(tour_ids)
-    except Exception:  # noqa: BLE001
-        logger.warning("tour flights failed (key=%s)", state.user_id, exc_info=True)
-        return {}
 
 
 def _cards_places_for(found) -> list[str]:
@@ -617,8 +590,7 @@ async def _tours_exec_tool(name: str, args: dict, state: DialogState, crm) -> st
         if group_adults:
             cards_on = False
         if cards_on:
-            # Рейсы спрашиваем ДО рендера и только по тем турам, что попадут в карточки.
-            state.pending_tour_flights = await _flights_for_state(found, state)
+            state.pending_tour_flights = {}
             cards = _render_cards_for_state(found, state)
             # Повторный поиск в том же ходу перетирает прежние карточки — клиенту уходит
             # подборка по последнему запросу, а не склейка двух.

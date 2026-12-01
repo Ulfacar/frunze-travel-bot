@@ -193,10 +193,8 @@ class ExternalReference(DomainBase):
 
 
 # --- WP2 messaging foundation (unified history + inbox/outbox ledgers) ---------
-# All three live on DomainBase and are NOT wired into live delivery. They are
-# mirrored, under the `messaging_shadow_enabled` flag (default OFF), from the
-# existing runtime; they do NOT replace ConvMessage / own_outbound and do NOT
-# touch the Bitrix mirror. Dedup is enforced at the DB level (partial unique).
+# Domain ledgers do not replace ConvMessage / own_outbound.
+# Dedup is enforced at the DB level (partial unique).
 
 class CanonicalMessage(DomainBase):
     """One channel-agnostic entry in a Dialog's unified message history. Deduplicated

@@ -71,8 +71,6 @@ async def lifespan(app: FastAPI):
     scheduler.register("balance_guard", balance_guard.run)
     scheduler.register("awaiting", awaiting.run)
     scheduler.register("awaiting_telegram", awaiting.run_telegram)
-    from app.core import reply_alerts
-    scheduler.register("reply_alerts", reply_alerts.run)  # B2c, флаг OFF
     scheduler.register("followup", followup.run)
     scheduler.register("touches", touches.run_all)  # касания + автозакрытие (оба gated OFF)
     from app.core import task_autoclose

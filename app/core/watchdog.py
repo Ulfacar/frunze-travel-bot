@@ -1,4 +1,4 @@
-"""Watchdog-алерты: уведомляет админа в WhatsApp при тишине вебхуков или всплеске
+"""Watchdog-алерты: уведомляет админа в WhatsApp при всплеске
 сбоев (LLM/отправка). Запускается планировщиком раз в тик.
 
 Решение о том, слать ли алерт, вынесено в чистую `decide()` (тестируемо). `run()`
@@ -32,34 +32,12 @@ def _window_total(window: list, now: float, span: float) -> float:
 
 
 def decide(now: float, last_inbound_ago: float | None, snapshot: dict,
-           state: dict, cfg, *, night: bool = False,
-           silence: bool = True) -> list[tuple[str, str]]:
-    """Чистое решение: какие алерты пора слать. Мутирует state (cooldown/база сбоев).
-
-    `night` глушит только тишину вебхуков. Порог тишины — 30 минут, cooldown — час, а
-    ночью клиенты не пишут часами: ожив сторож как есть, мы получали бы до десяти
-    сообщений «бот не получал сообщений» каждую ночь. Шумного сторожа выключают, и тогда
-    он хуже отсутствующего. Ночную смерть канала ловит сторож v3 (`wappi_health`): он
-    спрашивает у Wappi статус профиля, а не считает молчание, и потому в темноте точнее.
-    Всплеск сбоев ночью не глушим — это реальные ошибки, а не отсутствие трафика.
-
-    `silence=False` выключает тишину целиком (тумблер `watchdog_silence_enabled`): днём
-    клиенты тоже молчат по 30+ минут, ~3 раза в день по замеру 23.09.
-    """
+           state: dict, cfg, *, night: bool = False) -> list[tuple[str, str]]:
+    """Алерты сбоев. Аргументы last_inbound_ago/night оставлены для scripts/watchdog_replay.py."""
     alerts: list[tuple[str, str]] = []
     cooldown = cfg.alert_cooldown_minutes * 60
 
-    # 1) Тишина вебхуков: давно не было входящих.
-    silence_limit = cfg.alert_silence_minutes * 60
-    if (silence and not night and last_inbound_ago is not None
-            and last_inbound_ago >= silence_limit):
-        if now - state.get("alert_silence_ts", 0.0) >= cooldown:
-            mins = int(last_inbound_ago // 60)
-            alerts.append(("silence",
-                           f"⚠️ Бот не получал сообщений ~{mins} мин. Проверьте Wappi/вебхуки."))
-            state["alert_silence_ts"] = now
-
-    # 2) Сбои (LLM + отправка). Два разных явления, одна тревога.
+    # Сбои (LLM + отправка). Два разных явления, одна тревога.
     #
     # Всплеск за тик ловит «резко упало». Авария 17-22.09 была не такой: OpenRouter отдавал
     # 402 ровным потоком, около 20 отказов в час, то есть 1.7 за тик при пороге 5 — сторож
@@ -119,9 +97,8 @@ async def run() -> None:
     if not to_whatsapp and not to_telegram:
         return  # адресата нет ни там, ни там — молчим, как и раньше
     hour = (datetime.now(timezone.utc) + timedelta(hours=BISHKEK_UTC_OFFSET)).hour
-    silence = await flags.get_flag("watchdog_silence_enabled", settings.watchdog_silence_enabled)
     alerts = decide(time.time(), observ.last_inbound_ago(), observ.snapshot(), _state,
-                    settings, night=_is_night(hour, settings), silence=silence)
+                    settings, night=_is_night(hour, settings))
     for reason, text in alerts:
         try:
             if to_whatsapp:

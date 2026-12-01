@@ -534,23 +534,6 @@ class Orchestrator:
                     source_url=msg.referral.get("source_url", ""),
                     source_payload=msg.referral,
                 )
-            # WP1B shadow bridge (flag-gated, default OFF, fail-safe). Awaited inside
-            # this best-effort block; the bridge also swallows its own errors, so a
-            # shadow write can never disturb the live dialog.
-            from app.domain import shadow_bridge
-            await shadow_bridge.mirror_inbound(
-                phone=msg.user_id, channel=msg.channel, bot_id=self._bot_id,
-                direction=(self.bot.scenario if self.bot is not None else ""))
-            # WP2 messaging shadow (separate flag `messaging_shadow_enabled`, default OFF,
-            # fail-safe). Records the inbound into the domain ledgers only; NOT wired into
-            # live delivery and does NOT touch the Bitrix mirror.
-            from app.domain import messaging_shadow
-            _ev = str(msg.raw.get("id") or msg.raw.get("message_id")
-                      or msg.raw.get("msg_id") or "")
-            await messaging_shadow.mirror_inbound_message(
-                phone=msg.user_id, channel=msg.channel, bot_id=self._bot_id,
-                direction=(self.bot.scenario if self.bot is not None else ""),
-                body=text, provider_msg_id=_ev, external_event_id=_ev)
             # Sprint 2: авто-назначение визового лида (флаг visa_autoassign_enabled,
             # default OFF, fail-safe). Закрепляет владельца, бота НЕ перехватывает.
             from app.domain import autoassign
@@ -627,15 +610,6 @@ class Orchestrator:
             bitrix_mirror.fire(self._key(msg), sender="bot", text=text, phone=msg.user_id,
                                funnel=self.bot.scenario if self.bot else None,
                                bot_id=self._bot_id)
-            # WP2 messaging shadow outbound (flag `messaging_shadow_enabled`, default OFF,
-            # fail-safe). Records the outbound into the domain ledgers only; NOT wired into
-            # live delivery and does NOT touch the Bitrix mirror above.
-            from app.domain import messaging_shadow
-            await messaging_shadow.mirror_outbound_message(
-                phone=msg.user_id, channel=msg.channel, bot_id=self._bot_id,
-                direction=(self.bot.scenario if self.bot is not None else ""),
-                body=text, idempotency_key=(provider or ""),
-                provider_msg_id=(provider or ""), status="sent")
             return True
         except Exception:  # noqa: BLE001 — сбой канала: помечаем failed, диалог не роняем
             record_failure("send")

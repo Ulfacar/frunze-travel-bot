@@ -65,9 +65,6 @@ def _clean():
 
 
 # ---------------- 1. решение: что вообще считается поводом ------------------------------
-def test_silence_alert_fires_in_daytime():
-    alerts = watchdog.decide(NOW, 60 * 60, {}, dict(watchdog._state), Cfg, night=False)
-    assert [reason for reason, _ in alerts] == ["silence"]
 
 
 def test_silence_is_quiet_at_night():
@@ -81,13 +78,6 @@ def test_failures_alert_fires_even_at_night():
     snap = {"llm_failures": 7, "send_failures": 1}
     alerts = watchdog.decide(NOW, None, snap, dict(watchdog._state), Cfg, night=True)
     assert [reason for reason, _ in alerts] == ["failures"]
-
-
-def test_cooldown_holds_the_second_alert():
-    state = dict(watchdog._state)
-    first = watchdog.decide(NOW, 60 * 60, {}, state, Cfg)
-    second = watchdog.decide(NOW + 60, 60 * 60, {}, state, Cfg)
-    assert first and second == []
 
 
 # ---------------- 2. доставка ------------------------------------------------------------
@@ -240,13 +230,6 @@ def test_silence_is_off_by_default(monkeypatch):
     pushed = _silent_hour_no_failures(monkeypatch)
     run(watchdog.run())
     assert pushed == []
-
-
-def test_silence_alerts_when_switched_on(monkeypatch):
-    pushed = _silent_hour_no_failures(monkeypatch)
-    run(flags.set_flag("watchdog_silence_enabled", True))
-    run(watchdog.run())
-    assert pushed == ["watchdog:silence"]
 
 
 def test_failures_still_alert_with_silence_off(monkeypatch):
