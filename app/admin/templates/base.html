@@ -16,9 +16,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Frunze — панель{% endblock %}</title>
-  {% block external_scripts %}<script src="{% if standalone_crm %}/crm-static/htmx-1.9.12.min.js{% else %}https://unpkg.com/htmx.org@1.9.12{% endif %}"></script>{% endblock %}<script>
+  {% block external_scripts %}<script src="{% if standalone_crm %}/crm-static/htmx-1.9.12.min.js{% else %}https://unpkg.com/htmx.org@1.9.12{% endif %}"></script>{% endblock %}{% if crm_bot_mode or send_once_on %}<script>
 /* Обработчик активен только на формах data-send-key (CRM или флаг M2).
-   Устанавливается сразу: флаг могут включить после загрузки страницы, до HTMX-опроса.
+   Только при CRM или включённом M2: экраны kg_* обязаны отдаваться без inline-скриптов.
+   Флаг включили после загрузки страницы — защита заработает после её обновления.
    Ключ меняется после известного результата; при потере HTTP-ответа сохраняется. */
 (function () {
   if (window.__crmBotMode) return; window.__crmBotMode = true;
@@ -49,7 +50,7 @@
     if (skip) e.preventDefault();
   });
 })();
-</script>
+</script>{% endif %}
   {% if new_look %}
   <script>
     // Тему ставим ДО первой отрисовки: иначе ночью экран успевает мигнуть белым.
