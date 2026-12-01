@@ -198,6 +198,12 @@ def test_old_watchdog_untouched():
         alert_silence_minutes = 30
         alert_fail_threshold = 5
 
+    # Тишину вебхуков старый сторож больше не ловит (M6, 02.12.2026: тумблер
+    # `watchdog_silence_enabled` был OFF с 23.09 и удалён) — её ловят `wappi_health` и
+    # этот сторож частичной тишины. Всплеск сбоев остаётся за старым.
     alerts = old_decide(NOW, 60 * 60, {"llm_failures": 0, "send_failures": 0},
                         state, OldCfg())
-    assert [reason for reason, _ in alerts] == ["silence"]
+    assert alerts == []
+    alerts = old_decide(NOW, 60 * 60, {"llm_failures": 6, "send_failures": 0},
+                        state, OldCfg())
+    assert "silence" not in [reason for reason, _ in alerts] and alerts
