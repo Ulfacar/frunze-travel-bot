@@ -160,7 +160,8 @@ def test_invalid_key_is_denied(api, key):
 def test_orphaned_pending_becomes_unknown_without_sending(api):
     async def run():
         await seed(api.store)
-        idem = "panel-send:" + hashlib.sha256((UID + "\0" + KEY).encode()).hexdigest()
+        idem = "panel-send:" + hashlib.sha256(
+            (UID + "\0" + KEY + "\0" + "Synthetic message").encode()).hexdigest()
         mid, _ = await api.store.add_message_once(
             UID, "manager", "Synthetic message", idempotency_key=idem, status="pending")
         async with client(api) as c:
@@ -221,4 +222,17 @@ def test_denied_ownership_does_not_claim_key(api):
         assert r.headers["X-Action-Outcome"] == "denied"
         assert not (await api.store.get(UID)).messages
         api.send.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_same_key_new_text_is_a_new_message(api):
+    """Ответ потерян, ключ формы не сменился, менеджер написал другой текст — он уходит."""
+    async def run():
+        await seed(api.store)
+        async with client(api) as c:
+            await post(c)
+            await c.post(URL, data={"text": "Another synthetic message", "send_key": KEY})
+            await post(c)  # повтор первого текста — по-прежнему не уходит
+        assert api.send.await_count == 2
+        assert len((await api.store.get(UID)).messages) == 2
     asyncio.run(run())

@@ -3300,8 +3300,10 @@ async def send_message(user_id: str, request: Request, manager: dict = Depends(r
         if once:
             from app.admin import send_unknown
             # Не обрезаем user_id/ключ: длинные идентификаторы не должны коллидировать.
+            # Текст входит в ключ (ревью Opus 02.12): ответ потерялся, менеджер стёр текст и
+            # написал другой — ключ формы прежний, но это новое сообщение, а не повтор.
             idem = "panel-send:" + hashlib.sha256(
-                (user_id + "\0" + send_key.strip()).encode()).hexdigest()
+                (user_id + "\0" + send_key.strip() + "\0" + text).encode()).hexdigest()
 
             async def prepare():
                 await _set_intercept(user_id, True)
