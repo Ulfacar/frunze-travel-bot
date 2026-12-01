@@ -796,10 +796,6 @@ class Settings(BaseSettings):
     night_mode_enabled: bool = False
     night_mode_from: int = 22                 # час Бишкека начала ночного окна (вкл)
     night_mode_to: int = 8                    # час Бишкека конца ночного окна (выкл)
-    # Anti-loop thresholds (pure service; not enforced in the live path yet).
-    antiloop_repeat_window_seconds: int = 60   # identical outbound within window = loop
-    antiloop_runaway_window_seconds: int = 60  # window for the runaway burst check
-    antiloop_runaway_max_outbound: int = 5     # >= N outbound w/o inbound in window = runaway
 
     def manager_list(self) -> list[ManagerConfig]:
         """Эффективный список менеджеров (с дефолтом из admin_user/admin_password)."""
