@@ -111,7 +111,7 @@ def test_manual_human_outbound_is_separate_and_unbound_provider_none_is_success(
 def test_actual_wappi_request_uses_captured_route_across_pending_log_await(env,monkeypatch,changed):
     import httpx
     from app.config import settings
-    from app.domain import entry_channel_policy as policy,messaging_shadow
+    from app.domain import entry_channel_policy as policy
     from app.integrations.crm import bitrix_mirror
     iv=start(env);did=dialog(env);bind(env,iv,did)
     a=adapter(monkeypatch);a._token='synthetic-provider-token';calls=[]
@@ -132,6 +132,6 @@ def test_actual_wappi_request_uses_captured_route_across_pending_log_await(env,m
         return 1
     panel=SimpleNamespace(add_message=AsyncMock(side_effect=pending),mark_message_status=AsyncMock())
     monkeypatch.setattr(orch,'get_conversation_store',lambda:panel)
-    monkeypatch.setattr(bitrix_mirror,'fire',Mock());monkeypatch.setattr(messaging_shadow,'mirror_outbound_message',AsyncMock())
+    monkeypatch.setattr(bitrix_mirror,'fire',Mock())
     assert asyncio.run(orch.Orchestrator(channel=a)._reply(msg,'SYNTHETIC RESPONSE')) is True
     assert calls==[(initial['base_url']+'/api/sync/message/send',initial['profile_id'],initial['recipient'])]

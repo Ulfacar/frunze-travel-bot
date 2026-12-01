@@ -7,8 +7,7 @@ Request / Assignment per contact+direction, assignment history, external-ref
 uniqueness) and their explicit flushes.
 
 The services take an ``AsyncSession`` from the caller, so several operations can
-share one unit of work / transaction. They are NOT wired into the live runtime
-except through the flag-gated, fail-safe shadow bridge (``shadow_bridge.py``).
+share one unit of work / transaction.
 
 Race handling: creates run inside a SAVEPOINT (``session.begin_nested()``). If a
 concurrent transaction inserts the same unique row first, the IntegrityError rolls

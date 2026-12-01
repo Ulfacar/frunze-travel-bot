@@ -53,7 +53,7 @@ Wappi мы получаем; тогда «до нас не доходят» — 
     app/core/wappi_health.py:
         classify_gap(counter_now, counter_prev, our_inbound_moved,
                      *, service_event_moved=False, incoming_subscribed=True) -> str
-    app/config.py + админка: флаг `silence_webhook_proof_enabled`, дефолт OFF.
+    M6: тумблер удалён; альтернативный диагноз сохранён только для прежнего OFF-лога.
     app/main.py: служебные события Wappi отмечаются, клиентское входящее — нет
                  (у него своя отметка `note_inbound`, иначе доказательство самоподтвердится).
 """
@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 
 from app.core import channel_heartbeat as hb
 from app.core.wappi_health import classify_gap
@@ -150,22 +149,9 @@ def test_last_service_events_is_empty_when_nothing_arrived():
 
 # --- C. флаг: выкатка не меняет поведение ----------------------------------------
 
-def test_flag_exists_and_is_off_by_default():
-    from app.config import settings
 
-    assert settings.silence_webhook_proof_enabled is False
-
-
-def test_flag_has_a_button_in_the_admin_panel():
-    """Тумблер без кнопки — это env-настройка, а решение принимается в панели."""
-    from app.admin.router import FEATURE_FLAGS
-
-    assert "silence_webhook_proof_enabled" in FEATURE_FLAGS
-
-
-@pytest.mark.parametrize("enabled,expected", [(False, "webhook"), (True, "no_traffic")])
-def test_diagnosis_follows_the_flag_end_to_end(monkeypatch, enabled, expected):
-    """Флаг OFF — прод ведёт себя как сегодня; ON — ложный диагноз снят.
+def test_diagnosis_keeps_the_off_verdict_end_to_end(monkeypatch):
+    """Сохраняется прежний OFF-диагноз, даже когда служебное событие дошло.
 
     Дословная обстановка 26.09: профиль жив, счётчик вырос на 25 (ответы менеджера),
     клиентских входящих нет с 1000.0, служебное событие дошло позже — в 5000.0.
@@ -191,12 +177,10 @@ def test_diagnosis_follows_the_flag_end_to_end(monkeypatch, enabled, expected):
 
     async def _go():
         flags.reset()
-        if enabled:
-            await flags.set_flag("silence_webhook_proof_enabled", True)
         return await wappi_health.diagnoses_and_health()
 
     diagnoses, healthy = asyncio.run(_go())
-    assert diagnoses.get("getvisa") == expected
+    assert diagnoses.get("getvisa") == "webhook"
     assert healthy.get("getvisa") is True
 
 

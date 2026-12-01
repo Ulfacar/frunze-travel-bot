@@ -270,9 +270,9 @@ def test_watchdog_decide_silence_and_failures():
     now = 1_000_000.0
 
     a1 = watchdog.decide(now, 40 * 60, {"llm_failures": 0, "send_failures": 0}, state, cfg)
-    assert any(k == "silence" for k, _ in a1)                 # тишина 40 мин → алерт
+    assert a1 == []                                         # тишина не вызывает алерт
     a2 = watchdog.decide(now + 10, 41 * 60, {"llm_failures": 0, "send_failures": 0}, state, cfg)
-    assert not any(k == "silence" for k, _ in a2)             # cooldown → повтор не шлём
+    assert not any(k == "silence" for k, _ in a2)             # тишина остаётся без алерта
 
     st2 = {"alert_silence_ts": 0.0, "alert_fail_ts": 0.0, "fail_baseline": 0.0}
     a3 = watchdog.decide(now, None, {"llm_failures": 4, "send_failures": 3}, st2, cfg)

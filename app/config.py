@@ -145,12 +145,6 @@ class Settings(BaseSettings):
     # 23-24.08: четыре красные тревоги за трое суток по ЗДОРОВЫМ каналам, три из них
     # сразу после ночи (порог 12 ч стоит впритык к обычной ночной паузе). Дефолт OFF.
     silence_alert_only_on_gap: bool = False
-    # Не обвинять вебхук, когда он доказанно жив. Счётчик `message_count` у Wappi один на
-    # всё: ответ менеджера с телефона растит его так же, как клиентское сообщение, — и
-    # 24-26.09 по живому getvisa трижды ушло «сообщения приходят, а до нас не доходят».
-    # Служебные события Wappi (статусы доставки, эхо) до нас в это время доезжали.
-    # Дефолт OFF: пока выключен, вердикт прежний, а расхождение пишется в лог.
-    silence_webhook_proof_enabled: bool = False
     # Тишина — ПРЕДОХРАНИТЕЛЬ, а не основной детектор: основной спрашивает Wappi напрямую
     # (app/core/wappi_health.py). Честная симуляция на 21 сутках (тик 5 мин, как в проде):
     # 90/300 → 5.3 ложных инцидента в сутки, 180/420 → 2.5, 720/720 → 0.8, и все 16
@@ -295,12 +289,6 @@ class Settings(BaseSettings):
     # первой строкой и молчал — при живом Telegram-канале с двумя получателями. Дефолт OFF:
     # оживший сторож начинает писать людям, это включают решением, а не деплоем.
     watchdog_telegram_enabled: bool = False
-    # Тревога «бот не получал сообщений ~N мин» по тишине ВСЕХ каналов разом. Замер 23.09:
-    # за 14 дней 45 дневных пауз клиентов дольше 30 мин (~3 в день) — обычное затишье, а
-    # алерт советует «проверить Wappi/вебхуки». 23.09 в 20:34 так и вышло: вебхуки живы
-    # (эхо менеджеров шло), клиенты просто молчали. Мёртвый канал ловит сторож v3 по
-    # статусу профиля Wappi. Дефолт OFF: сторож сбоев работает, тишина — только по решению.
-    watchdog_silence_enabled: bool = False
     tour_facts_enabled: bool = False
     # Группа больше 8 взрослых: искать на двоих вместо «поиск недоступен» (01.12.2026).
     tours_group_search_enabled: bool = False
@@ -347,12 +335,6 @@ class Settings(BaseSettings):
     tours_cards_enabled: bool = False
     public_base_url: str = ""
 
-    # Рейсы в карточке (просьба Гриши 02.10.2026: шаблон, как шлют туроператоры). Данные
-    # из `actdetail.php` — время туда-обратно, авиакомпания, багаж. Дефолт OFF, потому что
-    # это не бесплатно: замер на проде 02.10 — пять туров 18–22 с против 4 с на весь
-    # нынешний подбор. Владелец выбрал полную карточку, зная цену ожидания; тумблер
-    # оставляет откат мгновенным, если клиенты начнут отваливаться на ожидании.
-    tour_flights_enabled: bool = False
 
     # Инбокс панели страницей, а не всей базой. Замер на проде 02.10.2026: `/admin/inbox`
     # отдавал 1.95 МБ HTML и 1012 карточек одним ответом, и этот же список перезагружает себя
@@ -541,7 +523,6 @@ class Settings(BaseSettings):
     # человеку сам, порог меняется, значит нужна калибровка на истории прода.
     awaiting_working_hours_enabled: bool = False
     pilot_reply_queue_enabled: bool = False
-    pilot_reply_alert_enabled: bool = False
     crm_bot_send_enabled: bool = False
     # B3 (решение Алана 14.10, ТЗ §20): продажа = полная оплата по договору. Первый флаг —
     # после записи денег в панели считать баланс и ставить won диалогу; второй — вечерняя
@@ -621,10 +602,6 @@ class Settings(BaseSettings):
     # frunze_tours_sezim в эти же минуты принимал голосовые и документы от клиентов.
     # Порог 90 мин взят от замера (64 мин + запас), настоящий разлогин 03.08 держался 12 часов.
     wappi_connecting_grace_enabled: bool = False
-    # Та же правда — во второй двери: сторож ТИШИНЫ советует сканировать QR, когда
-    # `profile_health` видит не-`open`. При живой авторизации это переподключение, и
-    # совет уводит владельца чинить работающее (так уже было 01.09.2026).
-    wappi_reconnecting_advice_enabled: bool = False
     wappi_connecting_grace_minutes: int = 90
     # Касания до договора — НАПОМИНАНИЯ менеджеру, не сообщения бота (ответы Медины
     # 11.11.2026, вопросы 2 и 3). Бот создаёт задачу владельцу лида, текст кладёт в
@@ -775,11 +752,6 @@ class Settings(BaseSettings):
     # Выключить (DEMO_LOGIN=false) перед боевым запуском с реальными клиентами.
     demo_login: bool = False
 
-    # WP1B domain shadow bridge: mirror live Conversation events into the new domain
-    # entities (Contact/Identity/Dialog) as a best-effort, fail-safe side effect.
-    # Default OFF; can be flipped at runtime via app_flags key `domain_shadow_enabled`.
-    # Shadow writes NEVER change bot answers, webhooks, outbound, or the source of truth.
-    domain_shadow_enabled: bool = False
     # Реестр услуг подключается отдельно: создание схемы не включает новый рабочий процесс.
     service_cases_enabled: bool = False
     # Visa round-robin ELIGIBILITY: explicit roster of visa-team manager logins (each
@@ -788,11 +760,6 @@ class Settings(BaseSettings):
     # NOT derived from the admin panel scope map. No cross-team (tours) routing.
     visa_manager_roster: list[str] = ["medina", "eliza"]
 
-    # WP2 messaging foundation: mirror live inbound/outbound into the domain
-    # CanonicalMessage/InboxEvent/OutboxJob ledgers. SEPARATE flag from the WP1B
-    # contact/dialog shadow; default OFF; runtime key `messaging_shadow_enabled`.
-    # These ledgers are NOT wired into live delivery and do NOT touch the Bitrix mirror.
-    messaging_shadow_enabled: bool = False
     # Sprint 2: живое применение WP3-прав владения в админке. Default OFF; runtime
     # key `authz_enforce_enabled`. ON → писать можно только своим или ничьим клиентам
     # (ничей закрепляется за первым ответившим); чужой лид передаёт только полный
