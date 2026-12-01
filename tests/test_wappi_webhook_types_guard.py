@@ -70,3 +70,13 @@ def test_webhooks_reason_does_not_mute_payment():
     now = wh.parse_wappi_time("2027-01-01T00:00:00Z")
     assert sorted(_reasons(wh.decide(now, {"x": st}, {}, _cfg(), webhooks_check=True))) == [
         "payment", "webhooks"]
+
+
+def test_unknown_types_keep_latch():
+    """Ревью Codex 02.12: ответ без поля между двумя неполными не должен снимать кулдаун."""
+    state, cfg = {}, _cfg()
+    bad = {"getvisa": _st(DEFAULT_NEW_PROFILE)}
+    assert wh.decide(NOW, bad, state, cfg, webhooks_check=True)
+    wh.decide(NOW + 300, {"getvisa": _st(None)}, state, cfg, webhooks_check=True)
+    assert "webhooks:getvisa" in state
+    assert wh.decide(NOW + 600, bad, state, cfg, webhooks_check=True) == []

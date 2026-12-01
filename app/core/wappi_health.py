@@ -135,7 +135,7 @@ _WH_CONSEQUENCE = {
     "outgoing_message_phone": "ответы менеджера с телефона не видны — бот не замолкает",
     "outgoing_message_api": "ответы менеджера через Битрикс не видны — бот не замолкает",
     "delivery_status": "не видно, доставлены ли ответы",
-    "authorization_status": "не видно, что номер отвалился",
+    "authorization_status": "о разлогине узнаём только опросом сторожа, не событием",
 }
 
 
@@ -244,6 +244,9 @@ def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg, *,
             continue
 
         reasons: dict[str, str] = {}
+        # Поводы, о которых в этом ответе судить нельзя: защёлку по ним не снимаем, иначе
+        # ответ без `webhook_types` между двумя неполными дал бы повтор в обход кулдауна.
+        undecided: set[str] = set()
         streak_key = f"streak:{bot_id}"
         since_key = f"since:{bot_id}"
         ok_key = f"ok:{bot_id}"
@@ -281,13 +284,16 @@ def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg, *,
             missing = missing_webhook_types(status)
             if missing:
                 reasons["webhooks"] = _webhooks_text(bot_id, missing)
+            elif missing is None:
+                undecided.add("webhooks")
 
         # Поводы независимы: защёлка на разлогин не смеет заглушить подписку, иначе
         # про второй повод мы узнаем постфактум.
         for reason in ("logout", "payment", "webhooks"):
             key = f"{reason}:{bot_id}"
             if reason not in reasons:
-                state.pop(key, None)          # повода нет → защёлка снимается
+                if reason not in undecided:
+                    state.pop(key, None)      # повода нет → защёлка снимается
                 continue
             last_alert = state.get(key)
             if last_alert and now - last_alert < cooldown:
