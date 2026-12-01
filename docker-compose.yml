@@ -201,6 +201,7 @@ services:
       WAPPI_HEALTH_ENABLED: ${WAPPI_HEALTH_ENABLED:-true}
       WAPPI_HEALTH_COOLDOWN_MINUTES: ${WAPPI_HEALTH_COOLDOWN_MINUTES:-1440}
       WAPPI_HEALTH_CONFIRM_TICKS: ${WAPPI_HEALTH_CONFIRM_TICKS:-3}
+      WAPPI_WEBHOOK_TYPES_CHECK_ENABLED: ${WAPPI_WEBHOOK_TYPES_CHECK_ENABLED:-false}
       WAPPI_HEALTH_TIMEOUT_SECONDS: ${WAPPI_HEALTH_TIMEOUT_SECONDS:-15}
       # Чтение истории чата: планировщик последователен, длинное ожидание крадёт время
       # у сторожей, стоящих в очереди за manager_sync (29.09 — 39 таймаутов за 12 часов).

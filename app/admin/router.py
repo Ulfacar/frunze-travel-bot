@@ -1977,6 +1977,16 @@ FEATURE_FLAGS = {
         "note": lambda: ("" if settings.wappi_token
                          else "не задан WAPPI_TOKEN — проверка молчит"),
     },
+    "wappi_webhook_types_check_enabled": {
+        "title": "Проверка типов вебхуков у Wappi",
+        "desc": ("01.12.2026: у новых номеров Wappi были включены не все типы вебхуков — "
+                 "ответы менеджеров с телефона до бота не доходили, и бот отвечал поверх "
+                 "менеджера. С тумблером сторож каналов предупреждает, если у номера нет "
+                 "любого из пяти нужных типов, и пишет, что из-за этого не работает."),
+        "default": lambda: settings.wappi_webhook_types_check_enabled,
+        "note": lambda: ("" if settings.wappi_health_enabled
+                         else "выключена проверка каналов у Wappi — эта проверка внутри неё"),
+    },
     "channel_heartbeat_enabled": {
         "title": "Сторож тишины на каналах (предохранитель)",
         "desc": ("Запасная проверка к основной: следит, что по каждому номеру вообще "

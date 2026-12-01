@@ -124,6 +124,39 @@ def incoming_subscribed(status) -> bool:
     return "incoming_message" in {str(item) for item in types}
 
 
+# Типы вебхуков, без которых канал работает наполовину. Новый профиль Wappi по умолчанию
+# подписан только на первые три: 01.12.2026 у всех четырёх профилей нового аккаунта не было
+# `outgoing_message_*` — ответы менеджеров с телефона до нас не доходили, перехват не
+# срабатывал, бот отвечал поверх менеджера, а сторож молчал: он смотрел только на входящие.
+REQUIRED_WH_TYPES = ("authorization_status", "incoming_message", "delivery_status",
+                     "outgoing_message_phone", "outgoing_message_api")
+_WH_CONSEQUENCE = {
+    "incoming_message": "сообщения клиентов до бота не доходят",
+    "outgoing_message_phone": "ответы менеджера с телефона не видны — бот не замолкает",
+    "outgoing_message_api": "ответы менеджера через Битрикс не видны — бот не замолкает",
+    "delivery_status": "не видно, доставлены ли ответы",
+    "authorization_status": "не видно, что номер отвалился",
+}
+
+
+def missing_webhook_types(status) -> list[str] | None:
+    """Каких нужных типов нет в `webhook_types`. None — поля нет, судить не о чем."""
+    if not isinstance(status, dict):
+        return None
+    types = status.get("webhook_types")
+    if not isinstance(types, (list, tuple)):
+        return None
+    have = {str(item) for item in types}
+    return [t for t in REQUIRED_WH_TYPES if t not in have]
+
+
+def _webhooks_text(bot_id: str, missing: list[str]) -> str:
+    lines = "\n".join(f"• {t} — {_WH_CONSEQUENCE[t]}" for t in missing)
+    return (f"🟠 Канал {bot_id}{_name(bot_id)}: в Wappi не включены типы вебхуков:\n{lines}\n"
+            f"Включить в профиле Wappi (раздел вебхуков) или через API "
+            f"`/api/webhook/types/set` — все пять.")
+
+
 def _logout_text(bot_id: str, status: dict, *, reminder: bool = False) -> str:
     """Совет обязан соответствовать причине.
 
@@ -180,7 +213,8 @@ class Alert(tuple):
         return f"{self.reason}:{self[0]}" if self.reason else ""
 
 
-def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg) -> list[tuple[str, str]]:
+def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg, *,
+           webhooks_check: bool | None = None) -> list[tuple[str, str]]:
     """Чистое решение: по каким каналам бить тревогу. Мутирует state.
 
     `statuses`: bot_id → ответ Wappi, либо None, если запрос не удался. None — молчим:
@@ -201,6 +235,8 @@ def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg) -> li
     # и QR в этом случае советовать нельзя. Флаг OFF → поведение прежнее.
     grace_on = bool(getattr(cfg, "wappi_connecting_grace_enabled", False))
     grace = float(getattr(cfg, "wappi_connecting_grace_minutes", 0)) * 60
+    if webhooks_check is None:
+        webhooks_check = bool(getattr(cfg, "wappi_webhook_types_check_enabled", False))
     alerts: list[tuple[str, str]] = []
 
     for bot_id, status in sorted(statuses.items()):
@@ -241,10 +277,14 @@ def decide(now: float, statuses: dict[str, dict | None], state: dict, cfg) -> li
         expires_at = parse_wappi_time(status.get("payment_expired_at"))
         if expires_at is not None and expires_at - now <= warn_ahead:
             reasons["payment"] = _payment_text(bot_id, expires_at, now)
+        if webhooks_check:
+            missing = missing_webhook_types(status)
+            if missing:
+                reasons["webhooks"] = _webhooks_text(bot_id, missing)
 
         # Поводы независимы: защёлка на разлогин не смеет заглушить подписку, иначе
         # про второй повод мы узнаем постфактум.
-        for reason in ("logout", "payment"):
+        for reason in ("logout", "payment", "webhooks"):
             key = f"{reason}:{bot_id}"
             if reason not in reasons:
                 state.pop(key, None)          # повода нет → защёлка снимается
@@ -490,7 +530,9 @@ async def run() -> None:
                         status.get("authorized_at"))
 
     state = await _state_load()
-    alerts = decide(time.time(), statuses, state, settings)
+    webhooks_check = await flags.get_flag("wappi_webhook_types_check_enabled",
+                                          settings.wappi_webhook_types_check_enabled)
+    alerts = decide(time.time(), statuses, state, settings, webhooks_check=webhooks_check)
     await _state_save(state)
     if not alerts:
         return

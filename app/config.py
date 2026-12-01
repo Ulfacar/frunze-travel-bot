@@ -184,6 +184,8 @@ class Settings(BaseSettings):
     # вернёмся следующим тиком, он через пять минут.
     wappi_messages_timeout_seconds: float = 12.0
     wappi_payment_warn_days: int = 5             # подписка кончается → предупредить заранее
+    # Сторож: у профиля включены не все 5 типов вебхуков (01.12.2026 — не было эха менеджера).
+    wappi_webhook_types_check_enabled: bool = False
     stt_media_host_allowlist: list[str] = []
     stt_cost_per_minute_usd: float = 0.003
     # --- guard v1: фильтр доверия к расшифровке (app/core/stt_guard.py) ------------
