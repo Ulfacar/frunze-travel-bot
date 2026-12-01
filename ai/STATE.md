@@ -1,3 +1,18 @@
+# 02.12.2026 — ВЫКАЧЕНО `1a62e67`: план декабря M1–M3 (тумблеры OFF) + M6 партия 1
+
+- План: `docs/plan-2026-12-architecture.md` (Opus + Codex, автор и ревьюер разных вендоров). Инвентаризация M5: `docs/flags-inventory-2026-12.md`.
+- M1 `wappi_webhook_types_check_enabled` OFF — сторож о неполных типах вебхуков (Opus; ревью Codex FIX_REQUIRED → исправлено).
+- M2 `panel_send_once_enabled` OFF — одна отправка на форму, честный «неизвестно» (Codex; ревью Opus; ключ учитывает текст).
+- M3 `reports_data_aware_enabled` OFF — пояснения отчёта по данным (Codex; ревью Opus).
+- M6-1: удалены 7 флагов-экспериментов (OFF >30 дн) и anti_loop.py, ~1700 строк. Оставлены tour_facts_budget (per-bot),
+  llm_fallback_handoff (защита при нуле на LLM — кандидат ВКЛЮЧИТЬ).
+- Проверки: полный pytest на VPS 6909 passed / 2 failed → 1 исправлен (тест старого watchdog), 1 средовой (как на HEAD);
+  prod_traps_check: 1 ERROR ANTHROPIC_API_KEY — тот же, что на HEAD. PROD_FUNCTIONALLY_VERIFIED: флаги OFF и в панели,
+  удалённых флагов нет, missing_webhook_types=[] у 4 профилей, decide(check ON) → только payment (подписка до 05.12),
+  текст M3 «Дела есть; метрика договоров ещё не считается», ошибок в логе 0, getvisa отвечает.
+- Хвост: worktree ../frunze-m2, m3, m6 не удалены (защита Claude Code) — удалить руками: `git worktree remove`.
+- Ждёт Алана: включить M1/M2/M3, llm_fallback_handoff; D1, D2; оплата OpenRouter и Wappi до 05.12; M4 пилот Медины.
+
 # 01.12.2026 — ВЫКАЧЕНО `2b134ec` (+ `d82b747` вход rukovodstvo); включены экран заметок у всех и поиск групп
 
 - По слову Алана «делай все». Прод `8791ec0` → `2b134ec`, `deploy_prod.sh`, /health ок.
