@@ -74,10 +74,15 @@ class TourSearch:
     # описание и рейтинг — всё, из чего менеджеры собирают свою карточку, — а мы их молча
     # выбрасывали. Карточки клиенту и страница подборки строятся отсюда.
     hotels: list[dict] = field(default_factory=list)
+    # Группа больше MAX_ADULTS: искали на двоих, цена не групповая (tours_group_search_enabled).
+    group_adults: int = 0
+    group_children: int = 0
 
 # Дефолты, если из текста не удалось распарсить
 DEFAULT_NIGHTS = (7, 10)
 DEFAULT_ADULTS = 2
+# Потолок взрослых в search.php: 8 проходит, 9 → «adults - bad format» (проба 01.12.2026).
+MAX_ADULTS = 8
 # TourVisor ТРЕБУЕТ возраст КАЖДОГО ребёнка (childage1..N) — без него поиск с детьми
 # возвращает 0 отелей. Если возраст неизвестен — подставляем дефолт, чтобы не сломать выдачу.
 DEFAULT_CHILD_AGE = 7

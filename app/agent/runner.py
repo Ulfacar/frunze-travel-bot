@@ -30,7 +30,8 @@ from app.core.state import DialogState
 from app.core.visa_pricing import mentions_usa, self_visa_reply, visa_price_reply
 from app.funnels.visa import score_visa, visa_category
 from app.integrations.crm import get_crm
-from app.integrations.tourvisor.client import TourVisorClient, TourVisorError
+from app.integrations.tourvisor.client import (
+    MAX_ADULTS, TourVisorClient, TourVisorError, _parse_tourists)
 from app.core.lang import looks_english
 
 logger = logging.getLogger("agent.runner")
@@ -244,8 +245,11 @@ async def run_turn(state: DialogState, user_text: str, spec: FunnelSpec) -> str 
     if await flags.get_flag("dozhim_enabled", settings.dozhim_enabled):
         system_prompt = spec.system + "\n\n" + DOZHIM_AND_PRICE_FORK
     # Флаг читаем один раз на ход, а не на каждой итерации инструментов.
-    shield_notes = await flags.get_flag("service_notes_shield_enabled",
-                                        settings.service_notes_shield_enabled)
+    # Per-bot ключ `service_notes_shield_enabled:<bot_id>` поверх общего. До 01.12.2026
+    # читался только общий ключ, и ключ `:frunze_tours`, выставленный на проде, не
+    # действовал. Остальным ботам экран включает общий ключ или их собственный.
+    shield_notes = await flags.get_bot_flag("service_notes_shield_enabled", state.bot_id,
+                                            settings.service_notes_shield_enabled)
     kb_note_done = False
     # Прайс в системном промпте знает по США только 250$. Правим заметкой, а не
     # промптом: system кэшируется, и текст, зависящий от флага, ломал бы кэш.
@@ -480,6 +484,16 @@ def _tours_search_report(found, *, cards_mode: bool = False,
             f"ИЗ ДРУГОГО ГОРОДА ({found.departure}). Обязательно предупреди клиента — "
             "не выдавай их за вылет из того города, который он называл."
         )
+    if getattr(found, "group_adults", 0):
+        kids = (f" Дети ({found.group_children}) в поиск НЕ включены — скажи и об этом."
+                if getattr(found, "group_children", 0) else "")
+        head.append(
+            f"ВАЖНО: группа — около {found.group_adults} взрослых, а поиск считает максимум "
+            f"{MAX_ADULTS}. Цены ниже — за ДВОИХ взрослых в одном номере, не за группу; "
+            "бюджет клиента с ними не сравнивался. Скажи об этом клиенту прямо, покажи "
+            "варианты как ориентир и передай менеджеру: групповую цену и расселение "
+            f"считает он. Не умножай цену сам.{kids}"
+        )
     if found.relaxed:
         # Выдать чужие условия за условия клиента — тот же обман, что и выдуманная
         # причина отказа. Замер 11.09: клиент просил неделю, чартер летит на 5 ночей —
@@ -560,10 +574,29 @@ async def _tours_exec_tool(name: str, args: dict, state: DialogState, crm) -> st
                 "варианты и не придумывай сроки сам: в пик сезона разница между 7 и 10 ночами — "
                 "сотни евро."
             )
+        group_adults = group_children = 0
+        search_params = merged
+        if await flags.get_flag("tours_group_search_enabled", settings.tours_group_search_enabled):
+            # TourVisor принимает не больше MAX_ADULTS взрослых: на «10-12 человек» он
+            # отвечал «adults - bad format», и клиент слышал «поиск временно недоступен»
+            # (01.12.2026, Фукуок/Гоа/Хайнань). Группу ищем как один номер на двоих и
+            # честно говорим, что цена за двоих, а групповую считает менеджер.
+            adults, _ages = _parse_tourists(str(merged.get("tourists", "")),
+                                            str(merged.get("children_ages", "")))
+            if adults > MAX_ADULTS:
+                group_adults = adults
+                group_children = len(_ages)
+                # Бюджет группа называет на всех — сравнивать его с номером на двоих
+                # значит пометить «в бюджет» всё подряд (ревью 01.12).
+                search_params = {**merged, "tourists": "2 взрослых", "children_ages": "",
+                                 "budget": ""}
         try:
             # Текущий непустой аргумент уточняет накопленное досье, а пропущенный сохраняет
             # уже известное: модель часто повторно вызывает поиск только с изменённым полем.
-            found = await _tourvisor.search_detailed(merged)
+            found = await _tourvisor.search_detailed(search_params)
+            if group_adults:
+                found = replace(found, group_adults=group_adults,
+                                group_children=group_children)
         except (TourVisorError, httpx.HTTPError):
             return ("Поиск туров сейчас временно недоступен. Я записал ваш запрос — "
                     "менеджер подберёт варианты и свяжется с вами.")
@@ -578,6 +611,11 @@ async def _tours_exec_tool(name: str, args: dict, state: DialogState, crm) -> st
         # промпта влезает ровно один отель, и клиент получал именно его. Флаг читаем здесь,
         # в одном месте: тогда текст для модели и текст для клиента не могут разъехаться.
         cards_on = await flags.get_flag("tours_cards_enabled", settings.tours_cards_enabled)
+        # Группе карточки и страницу подборки не шлём: там цена за двоих без оговорки,
+        # а ссылку пересылают по всей группе (ревью 01.12). Варианты называет модель —
+        # с обязательной фразой «цена за двоих».
+        if group_adults:
+            cards_on = False
         if cards_on:
             # Рейсы спрашиваем ДО рендера и только по тем турам, что попадут в карточки.
             state.pending_tour_flights = await _flights_for_state(found, state)

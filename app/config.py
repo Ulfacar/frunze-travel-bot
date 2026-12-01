@@ -300,6 +300,8 @@ class Settings(BaseSettings):
     # статусу профиля Wappi. Дефолт OFF: сторож сбоев работает, тишина — только по решению.
     watchdog_silence_enabled: bool = False
     tour_facts_enabled: bool = False
+    # Группа больше 8 взрослых: искать на двоих вместо «поиск недоступен» (01.12.2026).
+    tours_group_search_enabled: bool = False
     bitrix_autodeal_enabled: bool = False
     # Привязывать ли к сделке контакт клиента. В Битриксе телефон живёт у контакта, а не
     # у сделки: без него менеджер не может позвонить прямо из карточки. Но это НОВЫЕ

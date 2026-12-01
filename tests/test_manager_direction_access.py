@@ -223,7 +223,9 @@ def test_the_new_leads_have_a_bot_scope(monkeypatch):
     """Логин без скоупа ботов не видит ничего — поэтому логины и карта идут парой."""
     from app.core.manager_scope import BOT_SCOPE_BY_MANAGER as scope
 
-    assert scope["daulet"] == {"frunze_tours", "frunze_tours_sezim", "frunze_tours_tg"}
+    # 30.11.2026: третий туровый номер (Диля) — владелец туров видит и его.
+    assert scope["daulet"] == {"frunze_tours", "frunze_tours_sezim", "frunze_tours_dilya",
+                               "frunze_tours_tg"}
     assert scope["marsel"] == {"getvisa", "getvisa_tg"}
     # Решение 21.10 не тронуто: менеджерский вход Гриши — только визы.
     assert scope["grisha"] == {"getvisa", "getvisa_tg"}
