@@ -924,7 +924,21 @@ async def reports(request: Request, direction: str = "",
     except Exception:  # noqa: BLE001 — доменной базы может не быть; отчёт обязан открыться
         log.warning("reports: задачи не прочитались", exc_info=True)
 
-    data = compute_reports(convs, tasks, direction=chosen)
+    data_presence = None
+    if await _media_flag("reports_data_aware_enabled"):
+        from app.core.live_authz import actor_for_request
+        from app.integrations.panel.report_data import load_report_data_presence
+        from app.integrations.panel.reports import ReportDataPresence
+
+        data_presence = ReportDataPresence()  # Ошибка никогда не превращается в ноль.
+        try:
+            actor = await actor_for_request(manager)
+            async with _domain_sessionmaker()() as s:
+                data_presence = await load_report_data_presence(s, actor=actor, direction=chosen)
+        except Exception:  # noqa: BLE001 — отчёт остаётся доступен без доменной базы
+            log.warning("reports: признаки наличия данных не прочитались")
+
+    data = compute_reports(convs, tasks, direction=chosen, data_presence=data_presence)
     return templates.TemplateResponse(
         request, "reports.html",
         {"r": data, "manager": manager, "direction": chosen,
@@ -1184,6 +1198,12 @@ def _workday_note(cases_on: bool | None = None) -> str:
 
 
 FEATURE_FLAGS = {
+    "reports_data_aware_enabled": {
+        "title": "Учитывать наличие данных в пояснениях отчёта",
+        "desc": "Различать отсутствие дел, оплат и заявок, ошибку загрузки и ещё не рассчитанные метрики.",
+        "default": lambda: settings.reports_data_aware_enabled,
+        "note": lambda: "",
+    },
     "bitrix_pipeline_enabled": {
         "title": "Конвейер лидов Bitrix",
         "desc": "Двигать лид вперёд и поддерживать краткое досье в карточке.",
