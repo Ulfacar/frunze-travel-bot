@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
@@ -41,6 +42,40 @@ BLOCKED = {
     "consultations": "Консультации онлайн и в офисе отдельно не отмечаются: "
                      "в карточке есть стадия «Записан в офис», но факт визита не фиксируется.",
 }
+
+
+@dataclass(frozen=True)
+class ReportDataPresence:
+    """Признаки уже видимых данных: False — ноль, None — ошибка загрузки."""
+
+    cases: bool | None = None
+    payments: bool | None = None
+    applications: bool | None = None
+
+
+def _blocked_reasons(data: ReportDataPresence | None) -> dict[str, str]:
+    reasons = dict(BLOCKED)
+    if data is None:  # Флаг OFF: прежние тексты без изменений.
+        return reasons
+    if data.cases is None:
+        reasons["contracts"] = "Не удалось загрузить данные о делах: ошибка загрузки."
+    elif data.cases:
+        reasons["contracts"] = "Дела есть; метрика договоров ещё не считается."
+    if data.payments is None:
+        reasons["payments"] = "Не удалось загрузить данные об оплатах: ошибка загрузки."
+    elif data.payments:
+        reasons["payments"] = "Записи об оплатах есть; метрика оплат ещё не считается."
+    elif data.cases is not False:
+        reasons["payments"] = "В доступных данных нет записей об оплатах по договору."
+    if data.cases is None or data.payments is None:
+        reasons["debts"] = "Не удалось загрузить данные для задолженности: ошибка загрузки."
+    elif data.cases or data.payments:
+        reasons["debts"] = "Данные есть; метрика задолженности ещё не считается."
+    if data.applications is None:
+        reasons["visa_outcomes"] = "Не удалось загрузить данные о заявках: ошибка загрузки."
+    elif data.applications:
+        reasons["visa_outcomes"] = "Заявки есть; метрика одобрений и отказов ещё не считается."
+    return reasons
 
 
 def _aware(value: Any) -> datetime | None:
@@ -65,7 +100,8 @@ def _is_overdue(task: Any, now: datetime) -> bool:
 
 
 def compute_reports(conversations: Iterable[Any], tasks: Iterable[Any] = (), *,
-                    now: datetime | None = None, direction: str | None = None) -> dict:
+                    now: datetime | None = None, direction: str | None = None,
+                    data_presence: ReportDataPresence | None = None) -> dict:
     """Свод по её списку. `direction` — фильтр воронки ('visa'/'tours'), None — все."""
     now = _aware(now) or datetime.now(timezone.utc)
     convs = [c for c in conversations
@@ -154,5 +190,5 @@ def compute_reports(conversations: Iterable[Any], tasks: Iterable[Any] = (), *,
         "задачи": {"открыто": len(open_tasks), "просрочено": len(overdue),
                    "по_менеджерам": tasks_by_manager},
         "причины_закрытия": dict(lost_reasons.most_common()),
-        "пока_не_считается": dict(BLOCKED),
+        "пока_не_считается": _blocked_reasons(data_presence),
     }
