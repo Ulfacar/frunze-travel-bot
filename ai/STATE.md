@@ -1,3 +1,18 @@
+# 02.12.2026 (вечер) — на ветке, НЕ на проде: фиксы общего входа + K1 (OFF)
+
+- `f099f34` fix(panel, C): сессия сверяется с MANAGERS на каждом запросе (снятые/закрытые логины теряют cookie сразу),
+  «Отчёты»/«Сводка пилота» помнят выбранное направление. Код — сессия-исполнитель, доведено Opus; ревью Codex APPROVE.
+- `3999526` K1: предварительное дело для туров и билетов, флаг `precontract_all_directions_enabled` OFF.
+  Автор Codex, ревью Opus (правка case_direction), Codex APPROVE правки. VPS: 299+126 passed.
+- Слияние `be7f95f`. VPS полный прогон фиксов: 6912 passed, 4 failed → 3 тестовые ошибки исправлены (102 passed),
+  `test_conditional_deadline_legacy_upgrade::test_actual_pre_d_writer...` падает и на HEAD (давний).
+  Полный прогон слитого HEAD — на сервере: `/root/frunze-ci/out/pytest-1202m.txt` (DONE в конце).
+- prod_traps_check --diff-base 1a62e67: 1 ERROR ANTHROPIC_API_KEY — давний.
+- Давний дефект (отдельная задача): `tests/test_admin_contracts.py` один не собирается — циклический импорт
+  app.admin.contracts ↔ clients; в общем прогоне проходит.
+- Инструкции руководителей на `rukovodstvo` — `e521655`; новые PDF не собраны (скрипт был у сессии-исполнителя).
+- Ждёт Алана: выкат `be7f95f`; ответы Гриши по договорам (7 вопросов) и этапам Китай/Корея/Япония; D2.
+
 # 02.12.2026 (день) — ВКЛЮЧЕНЫ на проде по слову Алана: M1, M2, M3, llm_fallback_handoff
 
 - Тумблеры ON (прод `1a62e67`): `wappi_webhook_types_check_enabled`, `panel_send_once_enabled`,
