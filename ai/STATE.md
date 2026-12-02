@@ -1,3 +1,17 @@
+# 02.12.2026 (день) — ВКЛЮЧЕНЫ на проде по слову Алана: M1, M2, M3, llm_fallback_handoff
+
+- Тумблеры ON (прод `1a62e67`): `wappi_webhook_types_check_enabled`, `panel_send_once_enabled`,
+  `reports_data_aware_enabled`, `llm_fallback_handoff_enabled`. Откат — тот же `flags.set_flag(..., False)`.
+- Preflight Codex (gpt-6-astra, read-only, кросс-вендор): M3 GO; M1/M2/fallback GO с условием — один процесс,
+  панель на PG, Redis, живая доставка `awaiting`. Проверено на проде: 1 процесс uvicorn, panel_backend=postgres,
+  state_backend=redis, `awaiting` напоминал менеджерам 02.12 утром.
+- PROD_FUNCTIONALLY_VERIFIED: флаги читаются True через `_media_flag`/`flags.get_flag`; missing_webhook_types=[]
+  у 4 профилей; форма чата отдаёт `send_key` и `data-panel-send-once`; M3 у medina/grisha — честное «дел нет»
+  (service_cases=0 — вчерашнее «1 дело» было синтетикой проверки); лог 15 мин: 0 ERROR, 0 ответов 500.
+- Не покрыто: `resend` из «неизвестно» защитой M2 не охвачен (Codex) — `panel_send_unknown_status_enabled` OFF.
+  Открытые до включения страницы панели дадут «Форма устарела — обновите страницу» (текст набрать заново).
+- M4: чек-лист пилота Медины `docs/pilot-medina-m4.md`; дату назначает Алан.
+
 # 02.12.2026 — ВЫКАЧЕНО `1a62e67`: план декабря M1–M3 (тумблеры OFF) + M6 партия 1
 
 - План: `docs/plan-2026-12-architecture.md` (Opus + Codex, автор и ревьюер разных вендоров). Инвентаризация M5: `docs/flags-inventory-2026-12.md`.
