@@ -18,7 +18,7 @@ from app.integrations.panel.store import ConversationView, _view
 
 # Поля, которых у ORM-строки нет по устройству: сообщения грузятся отдельным запросом
 # (в `_view` их намеренно не тянут — иначе список карточек поднимал бы всю переписку).
-NOT_ON_THE_ROW = {"messages"}
+NOT_ON_THE_ROW = {"messages", "first_message_at"}   # вычисляется загрузчиком отчётов, не колонка
 
 
 def _orm_like() -> SimpleNamespace:

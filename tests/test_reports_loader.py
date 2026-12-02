@@ -50,6 +50,14 @@ def test_light_loader_carries_first_message_not_history():
     assert "getvisa:7" not in light                          # архив, как в полной загрузке
 
 
+def test_mixed_naive_and_aware_dates():
+    store = _store()
+    store._conv["getvisa:2"].messages[0].created_at = (NOW - timedelta(days=6)).replace(tzinfo=None)
+    full = asyncio.run(store.all_conversations())
+    light = asyncio.run(store.all_conversations_for_reports())
+    assert compute_reports(light, [], now=NOW) == compute_reports(full, [], now=NOW)
+
+
 def test_new_leads_counted_from_first_message():
     light = asyncio.run(_store().all_conversations_for_reports())
     report = compute_reports(light, [], now=NOW, direction="visa")

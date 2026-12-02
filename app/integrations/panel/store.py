@@ -411,8 +411,9 @@ class MemoryConversationStore:
         for c in self._conv.values():
             if c.archived:
                 continue
-            stamps = [m.created_at for m in (getattr(c, "messages", None) or [])
-                      if m.created_at is not None]
+            # Даты к UTC, как `reports._aware`: смесь naive/aware ломала бы min().
+            stamps = [m.created_at if m.created_at.tzinfo else m.created_at.replace(tzinfo=timezone.utc)
+                      for m in (getattr(c, "messages", None) or []) if isinstance(m.created_at, datetime)]
             out.append(replace(c, messages=[], first_message_at=min(stamps) if stamps else None))
         return out
 
