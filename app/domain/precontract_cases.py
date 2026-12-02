@@ -1,4 +1,4 @@
-"""Explicit visa case before contract; operations share the caller's transaction.
+"""Explicit service case before contract; operations share the caller's transaction.
 
 Opening grants no consent, classification, quotation, payment or signature.
 Legacy sign_contract remains unchanged. New signature targets this exact case.
@@ -39,11 +39,11 @@ def owner_id(actor,owner):
     return owner
 
 
-async def locked_case(session,case_id,actor):
+async def locked_case(session,case_id,actor,allowed_directions=('visa',)):
     positive(case_id)
     observed=await session.get(ServiceCase,case_id)
     product=await session.get(Product,observed.product_id) if observed else None
-    require(observed is not None and product is not None and product.direction=='visa' and
+    require(observed is not None and product is not None and product.direction in allowed_directions and
         can_view_case(actor,direction=product.direction,owner_login=observed.owner_login),'read preliminary case')
     await live_assign.lock_contact(session,observed.contact_id)
     case=await session.scalar(select(ServiceCase).where(ServiceCase.id==case_id).with_for_update().execution_options(populate_existing=True))
@@ -95,14 +95,14 @@ async def validate_opening(session,row,case):
 
 
 async def open_preliminary(session,*,contact_id,product_id,workflow_version_id,owner_login,by,
-                           request_key,request_id=None):
-    require(can_open_case(by,direction='visa'),'open preliminary case')
+                           request_key,request_id=None,direction='visa'):
+    require(can_open_case(by,direction=direction),'open preliminary case')
     actor=actor_id(by);key=cases._required_text(request_key,'opening request key',128)
     command=dict(format=OPEN,contact_id=positive(contact_id),product_id=positive(product_id),
         workflow_version_id=positive(workflow_version_id),owner_login=cases._required_text(owner_login,'owner_login',64).lower(),
         actor=actor,request_id=positive(request_id) if request_id is not None else None)
     async def repeated(row):
-        case,_=await locked_case(session,row.case_id,by)
+        case,_=await locked_case(session,row.case_id,by,(direction,))
         saved=await validate_opening(session,row,case)
         if saved['command']!=command:raise DomainError('opening idempotency conflict')
         return saved['result']|dict(opening_id=row.id,snapshot_hash=row.snapshot_hash,duplicate=True)
@@ -111,7 +111,8 @@ async def open_preliminary(session,*,contact_id,product_id,workflow_version_id,o
     owner=owner_id(by,owner_login)
     await live_assign.lock_contact(session,contact_id)
     product=await cases._product(session,product_id)
-    require(product.direction=='visa','open preliminary case')
+    require(product.direction==direction,'open preliminary case')
+    if product.current_version_id is None:raise DomainError('product has no current published workflow version')
     if product.current_version_id!=workflow_version_id:raise DomainError('preliminary workflow changed; reload')
     try:
         async with session.begin_nested():
@@ -130,8 +131,8 @@ async def open_preliminary(session,*,contact_id,product_id,workflow_version_id,o
 
 
 async def record_signed_contract(session,*,case_id,expected_revision,by,reference,signed_at,
-                                  amount,currency,amount_unknown_reason='',request_key):
-    case,product=await locked_case(session,case_id,by)
+                                  amount,currency,amount_unknown_reason='',request_key,allowed_directions=('visa',)):
+    case,product=await locked_case(session,case_id,by,allowed_directions)
     actor=actor_id(by);positive(expected_revision)
     key=cases._required_text(request_key,'signature request key',128)
     reference=cases._required_text(reference,'contract reference',128)

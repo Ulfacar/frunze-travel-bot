@@ -112,7 +112,7 @@
         {% if busy_by %}<p class="chat-menu-note">Диалог уже ведёт менеджер {{ busy_by }}</p>{% endif %}
         <hr>
         {% if workday_on and cases_write_on %}
-        {% if c.funnel=='visa' %}<a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/preliminary">Открыть карточку до договора</a>{% endif %}
+        {% if c.funnel=='visa' or precontract_all_directions_on and c.funnel in ('tours','tickets') %}<a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/preliminary">Открыть карточку до договора</a>{% endif %}
         {% if kg_entry_case_url %}<a class="chat-menu-action" href="{{ kg_entry_case_url }}">Визовая заявка (КР)</a>{% endif %}
         <a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/contract">{% if simple_on %}Договор подписан — оформить и внести оплату{% else %}Договор подписан → создать услугу{% endif %}</a>
         {% endif %}{# Простой режим: перехват и возврат — на виду, в строке «кто отвечает» под шапкой.

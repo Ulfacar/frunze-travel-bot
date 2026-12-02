@@ -355,7 +355,7 @@ async def _case_context(request: Request, case_id: int, manager: dict, *,
         attempts = (await attempts_of(session, case.id, by=actor)
                     if direction == "tours" else [])
         from app.domain.models import ServiceCaseOpening
-        preliminary = direction == 'visa' and await session.scalar(select(ServiceCaseOpening.id).where(ServiceCaseOpening.case_id==case.id)) is not None
+        preliminary = (direction == 'visa' or direction in ('tours', 'tickets') and await ar._media_flag('precontract_all_directions_enabled')) and await session.scalar(select(ServiceCaseOpening.id).where(ServiceCaseOpening.case_id==case.id)) is not None
         return {
             "case": case, "d": digest, "tasks": tasks, "events": events,
             "segments": segments, "attempts": attempts, "tab": tab,

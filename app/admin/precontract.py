@@ -1,4 +1,4 @@
-"""Unsigned visa cases and explicit recording of a signature on the same case."""
+"""Unsigned service cases and explicit recording of a signature on the same case."""
 import hashlib
 import hmac
 import json
@@ -53,15 +53,17 @@ async def submitted(request,manager,action,target):
     return values
 
 
-def render(request,manager,action,target,values,*,products=(),case=None,error='',status=200):
+def render(request,manager,action,target,values,*,products=(),case=None,error='',status=200,direction='visa'):
     url=(f'/admin/conversation/{quote(str(target),safe="")}/preliminary' if action=='open' else f'/admin/case/{target}/contract')
     return ar.templates.TemplateResponse(request,'precontract.html',dict(manager=manager,action=action,
-        target=target,values=values,products=products,case=case,error=error,form_url=url,write_on=_write_on(request)),
+        target=target,case_direction=direction,values=values,products=products,case=case,error=error,form_url=url,write_on=_write_on(request)),
         status_code=status,headers={'Cache-Control':'no-store','X-Action-Outcome':'failed' if status==503 else 'invalid' if error else 'form'})
 
 
 def failure(exc):
     message=str(exc)
+    if message=='no published products':return 'Нет услуг с опубликованным процессом для этого направления',422
+    if 'published workflow' in message:return 'Для выбранной услуги нет опубликованного процесса. Обновите форму.',422
     if any(v in message for v in ('conflict','changed','revision','first stage')):
         return 'Карточка изменилась или эта операция уже сохранена с другими данными. Проверьте карточку; повтор исходной формы не создаст вторую услугу.',409
     if isinstance(exc,SQLAlchemyError):return 'Реестр временно недоступен. Повторите эту же форму, чтобы проверить исходное сохранение.',503
@@ -69,9 +71,13 @@ def failure(exc):
     return 'Проверьте поля и состояние карточки. Запись не сохранена.',422
 
 
+async def allowed_directions():
+    return ('visa','tours','tickets') if await ar._media_flag('precontract_all_directions_enabled') else ('visa',)
+
+
 async def conversation(user_id,manager):
     conv,actor,direction=await contracts._conversation(user_id,manager)
-    if direction!='visa':raise HTTPException(404)
+    if direction not in await allowed_directions():raise HTTPException(404)
     return conv,actor,direction
 
 
@@ -81,19 +87,20 @@ async def preliminary_form(user_id:str,request:Request,manager:dict=Depends(ar.r
     try:
         async with ar._domain_sessionmaker()() as s:
             contact=await contracts._find_contact(s,contracts._identity(conv))
-            owner=await contracts._owner(s,conv,actor,direction,contact)
             products=await contracts._products(s,direction)
-        return render(request,manager,'open',user_id,envelope(request,manager,'open',user_id,owner=owner),products=products)
+            if not products and await ar._media_flag('precontract_all_directions_enabled'):raise DomainError('no published products')
+            owner=await contracts._owner(s,conv,actor,direction,contact)
+        return render(request,manager,'open',user_id,envelope(request,manager,'open',user_id,owner=owner),products=products,direction=direction)
     except (SQLAlchemyError,DomainError) as exc:
         error,status=failure(exc)
-        return render(request,manager,'open',user_id,envelope(request,manager,'open',user_id),error=error,status=status)
+        return render(request,manager,'open',user_id,envelope(request,manager,'open',user_id),error=error,status=status,direction=direction)
 
 
 @ar.router.post('/conversation/{user_id}/preliminary')
 async def preliminary_submit(user_id:str,request:Request,manager:dict=Depends(ar.require_admin)):
     _require_workday(request);conv,actor,direction=await conversation(user_id,manager)
     values=await submitted(request,manager,'open',user_id)
-    if not _write_on(request):return render(request,manager,'open',user_id,values,error='Запись услуг выключена.',status=409)
+    if not _write_on(request):return render(request,manager,'open',user_id,values,direction=direction,error='Запись услуг выключена.',status=409)
     try:
         if not re.fullmatch('[1-9][0-9]*:[1-9][0-9]*',values['product_choice']):raise DomainError('choose product')
         product_id,version_id=map(int,values['product_choice'].split(':'))
@@ -112,11 +119,11 @@ async def preliminary_submit(user_id:str,request:Request,manager:dict=Depends(ar
                     owner=await contracts._owner(s,conv,actor,direction,contact,lock=True)
                     if owner!=values['original_owner']:raise DomainError('owner changed')
                 result=await service.open_preliminary(s,contact_id=contact.id,product_id=product_id,
-                    workflow_version_id=version_id,owner_login=values['original_owner'],by=actor,request_key=values['request_key'])
+                    workflow_version_id=version_id,owner_login=values['original_owner'],by=actor,request_key=values['request_key'],direction=direction)
         return RedirectResponse(f"/admin/case/{result['case_id']}",303,headers={'X-Action-Outcome':'preliminary_opened','Cache-Control':'no-store'})
     except PermissionDenied:raise HTTPException(404) from None
     except (DomainError,SQLAlchemyError) as exc:
-        error,status=failure(exc);return render(request,manager,'open',user_id,values,error=error,status=status)
+        error,status=failure(exc);return render(request,manager,'open',user_id,values,direction=direction,error=error,status=status)
 
 
 @ar.router.get('/case/{case_id}/contract')
@@ -127,7 +134,7 @@ async def signature_form(case_id:int,request:Request,manager:dict=Depends(ar.req
     try:
         async with ar._domain_sessionmaker()() as s:
             case,product=await _case_or_404(s,case_id,actor)
-            if product.direction!='visa':raise HTTPException(404)
+            if product.direction not in await allowed_directions():raise HTTPException(404)
             receipt=await s.scalar(select(ServiceCaseOpening).where(ServiceCaseOpening.case_id==case_id))
             if receipt is None:raise HTTPException(409,'Для этой карточки нет записи предварительного открытия.')
             await service.validate_opening(s,receipt,case)
@@ -155,7 +162,8 @@ async def signature_submit(case_id:int,request:Request,manager:dict=Depends(ar.r
                 if s.bind.dialect.name=='sqlite':await s.execute(text('BEGIN'))
                 result=await service.record_signed_contract(s,case_id=case_id,expected_revision=revision,by=actor,
                     reference=values['reference'],signed_at=signed_at,amount=values['amount'].strip() or None,
-                    currency=values['currency'],amount_unknown_reason=values['amount_unknown_reason'],request_key=values['request_key'])
+                    currency=values['currency'],amount_unknown_reason=values['amount_unknown_reason'],request_key=values['request_key'],
+                    allowed_directions=await allowed_directions())
         return RedirectResponse(f"/admin/case/{result['case_id']}",303,headers={'X-Action-Outcome':'contract_recorded','Cache-Control':'no-store'})
     except PermissionDenied:raise HTTPException(404) from None
     except (DomainError,SQLAlchemyError) as exc:
