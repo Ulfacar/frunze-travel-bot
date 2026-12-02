@@ -1202,6 +1202,12 @@ def _workday_note(cases_on: bool | None = None) -> str:
 
 
 FEATURE_FLAGS = {
+    "precontract_all_directions_enabled": {
+        "title": "Предварительное дело для туров и билетов",
+        "desc": "Открывать карточку до договора и записывать подписанный договор для всех направлений.",
+        "default": lambda: settings.precontract_all_directions_enabled,
+        "note": lambda: "",
+    },
     "reports_data_aware_enabled": {
         "title": "Учитывать наличие данных в пояснениях отчёта",
         "desc": "Различать отсутствие дел, оплат и заявок, ошибку загрузки и ещё не рассчитанные метрики.",
@@ -2713,6 +2719,7 @@ async def _render_conversation(user_id: str, request: Request, manager: dict, *,
     can_take_colleague = bool(busy_by) and not is_full_admin and await take_colleague_enabled()
     return templates.TemplateResponse(request, "_conversation.html", {
         "c": conv,
+        "precontract_all_directions_on": await _media_flag("precontract_all_directions_enabled"),
         "send_form_key": secrets.token_hex(16),
         "media_view_on": await _media_flag("panel_media_view_enabled"),
         "send_media_on": await _media_flag("panel_send_media_enabled"),
