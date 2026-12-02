@@ -147,3 +147,76 @@ def test_assistant_reports_follow_the_same_rule():
     assert report_direction(_mgr("rukovodstvo"), "tickets")[0] == "visa"
     assert report_direction(_mgr("medina"), "tours") == ("visa", [])
     assert report_direction(_mgr("admin"), "tickets")[0] == "tickets"
+
+
+# --- Кросс-вендорное ревью (Codex) 02.12.2026 ---
+
+def test_revoked_login_loses_existing_session(monkeypatch):
+    """Снятый из MANAGERS логин теряет и уже открытую сессию, а не живёт 14 дней cookie."""
+    import app.config
+    from app.config import ManagerConfig
+    c = _client("medina", "m1")
+    assert c.get("/admin", follow_redirects=False).status_code == 200
+    monkeypatch.setattr(app.config.settings, "managers", [
+        ManagerConfig(login="admin", name="Admin", password="frunze", admin=True),
+        ManagerConfig(login="rukovodstvo", name="Руководство", password="r1", admin=False)])
+    r = c.get("/admin", follow_redirects=False)
+    assert r.status_code in (302, 303, 307) and "/admin/login" in r.headers["location"]
+
+
+def test_empty_password_closes_login_and_existing_session(monkeypatch):
+    """Пустой пароль = вход закрыт (запись оставлена ради Telegram-сводки Грише)."""
+    import app.config
+    from app.config import ManagerConfig
+    c = _client("medina", "m1")
+    monkeypatch.setattr(app.config.settings, "managers", [
+        ManagerConfig(login="admin", name="Admin", password="frunze", admin=True),
+        ManagerConfig(login="medina", name="Медина", password="", admin=False,
+                      telegram_chat_id="123")])
+    assert "/admin/login" in c.get("/admin", follow_redirects=False).headers.get("location", "")
+    import app.main as main
+    fresh = TestClient(main.app, base_url="https://testserver")
+    assert fresh.post("/admin/login", data={"login": "medina", "password": ""}).status_code in (401, 422)
+
+
+def test_session_role_comes_from_config_not_cookie(monkeypatch):
+    """Снятый флаг admin в MANAGERS действует на открытую сессию сразу."""
+    import app.config
+    from app.config import ManagerConfig
+    # Логин `admin` и имя со словом «админ» дают полный доступ по ИМЕНИ (manager_scope) —
+    # роль из конфигурации проверяем на нейтральном логине.
+    monkeypatch.setattr(app.config.settings, "managers", [
+        ManagerConfig(login="boss", name="Boss", password="b1", admin=True),
+        ManagerConfig(login="medina", name="Медина", password="m1", admin=False)])
+    c = _client("boss", "b1")
+    assert c.get("/admin/audit").status_code == 200
+    monkeypatch.setattr(app.config.settings, "managers", [
+        ManagerConfig(login="boss", name="Boss", password="b1", admin=False),
+        ManagerConfig(login="medina", name="Медина", password="m1", admin=False)])
+    assert c.get("/admin/audit").status_code in (401, 403)
+
+
+def test_reports_highlight_the_chosen_direction_not_header_default():
+    """`direction` шапки (_chrome) у общего входа — visa; кнопка отчёта должна гореть у туров."""
+    import re
+    from app.core import flags
+    asyncio.run(flags.set_flag("panel_reports_enabled", True))
+    c = _client("rukovodstvo", "r1")
+    html = c.get("/admin/reports?direction=tours").text
+    on = re.findall(r'<button name="direction" value="(\w+)"\s+class="btn btn-brand"', html)
+    assert on == ["tours"]
+
+
+def test_pilot_summary_period_links_keep_tours():
+    import app.config
+    from app.core import flags
+    asyncio.run(flags.set_flag("panel_pilot_summary_enabled", True))
+    app.config.settings.panel_direction_leads = {"visa": ["rukovodstvo"], "tours": ["rukovodstvo"]}
+    try:
+        c = _client("rukovodstvo", "r1")
+        r = c.get("/admin/pilot-summary?direction=tours&period=today")
+        assert r.status_code == 200
+        assert "direction=tours&period=yesterday" in r.text.replace("&amp;", "&")
+        assert "direction=visa&period=yesterday" not in r.text.replace("&amp;", "&")
+    finally:
+        app.config.settings.panel_direction_leads = {}

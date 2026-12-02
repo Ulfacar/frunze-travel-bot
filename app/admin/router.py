@@ -478,9 +478,34 @@ def _fresh_rank(m: dict, cap_min: float) -> tuple:
 
 # ---------------- авторизация (сессия менеджера) ----------------
 def current_manager(request: Request) -> dict | None:
-    """Текущий менеджер из cookie-сессии (или None)."""
+    """Текущий менеджер из cookie-сессии (или None).
+
+    Сессия сверяется с ТЕКУЩИМ `MANAGERS` на каждом запросе. Раньше подписанная cookie
+    жила 14 дней сама по себе: снятый из `prod.env` логин (grisha/daulet/marsel после
+    общего входа 02.12.2026) или запись с пустым паролем («вход закрыт») сохраняли
+    доступ до конца срока cookie. Роль (`admin`, имя) тоже берётся из конфигурации,
+    а не из cookie. Находка кросс-вендорного ревью (Codex) 02.12.2026.
+    """
     m = request.session.get("manager")
-    return m if isinstance(m, dict) else None
+    if not isinstance(m, dict):
+        return None
+    if settings.crm_standalone_enabled:
+        return m                         # отдельную CRM проверяет её CrmBoundary, не этот путь
+    login = str(m.get("login") or "").strip()
+    for mgr in settings.manager_list():
+        if (mgr.login or "").strip() != login:
+            continue
+        if not (mgr.password or "").strip():
+            break                        # пустой пароль = вход закрыт, и старые сессии тоже
+        fresh = {"login": mgr.login, "name": mgr.name or mgr.login, "admin": bool(mgr.admin)}
+        if fresh != m:
+            request.session["manager"] = fresh
+        return fresh
+    else:
+        if settings.demo_login and any(d.get("login") == login for d in _demo_profiles()):
+            return m
+    request.session.pop("manager", None)
+    return None
 
 
 def require_admin(request: Request) -> dict:
@@ -945,7 +970,9 @@ async def reports(request: Request, direction: str = "",
     data = compute_reports(convs, tasks, direction=chosen, data_presence=data_presence)
     return templates.TemplateResponse(
         request, "reports.html",
-        {"r": data, "manager": manager, "direction": chosen,
+        # `direction` затирает шапка (`_chrome`, context_processor идёт ПОСЛЕ контекста
+        # обработчика) — у общего входа там всегда «visa». Выбор отчёта — отдельным именем.
+        {"r": data, "manager": manager, "direction": chosen, "report_direction": chosen,
          "directions": DIRECTIONS if _manager_bot_scope(manager) is None else [],
          "report_directions": switch,
          "lost_reason_labels": _LOST_REASON_LABELS},

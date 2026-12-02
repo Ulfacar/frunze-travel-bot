@@ -130,7 +130,9 @@ async def pilot_summary(request: Request, direction: str = "", period: str = "to
         q = {"direction": direction, "period": period, **kw}
         return "/admin/pilot-summary?" + urlencode({k: v for k, v in q.items() if v})
     return ar.templates.TemplateResponse(request, "pilot_summary.html", {
-        "manager": manager, "direction": direction, "period": period, "sla": sla,
+        # `direction` затирает шапка (`ar._chrome`); выбранное направление сводки — своё имя.
+        "manager": manager, "direction": direction, "pls_direction": direction,
+        "period": period, "sla": sla,
         "directions": [(d, label) for d, label in DIRECTIONS if d in allowed],
         "periods": ps.PERIODS, "metrics": [(k, v.format(sla=sla)) for k, v in ps.METRICS],
         "results": results, "current": current, "listing": listing, "link": link,

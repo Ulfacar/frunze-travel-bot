@@ -28,8 +28,8 @@
   <section class="pls-box">
     <h1>Сводка пилота</h1>
     <p class="lead">Цифры по направлению без имён клиентов. Нажмите на цифру — откроется список диалогов. Ожидание — от сообщения клиента до первого ответа менеджера или бота, в рабочих минутах (часы приёма); «долго» — дольше {{ sla }} мин. Если клиент ждёт с прошлого дня, ожидание попадает и в сегодня, а его длина считается от вчерашнего сообщения. Продажи: {{ sales_rule }}.</p>
-    {% if directions|length > 1 %}<nav class="pls-tabs" aria-label="Направление">{% for d, label in directions %}<a href="/admin/pilot-summary?direction={{ d }}&period={{ period }}" class="{{ 'on' if d == direction }}">{{ label }}</a>{% endfor %}</nav>{% endif %}
-    <nav class="pls-tabs" aria-label="Период">{% for key, label in periods %}<a href="/admin/pilot-summary?direction={{ direction }}&period={{ key }}" class="{{ 'on' if key == period }}">{{ label }}</a>{% endfor %}</nav>
+    {% if directions|length > 1 %}<nav class="pls-tabs" aria-label="Направление">{% for d, label in directions %}<a href="/admin/pilot-summary?direction={{ d }}&period={{ period }}" class="{{ 'on' if d == pls_direction }}">{{ label }}</a>{% endfor %}</nav>{% endif %}
+    <nav class="pls-tabs" aria-label="Период">{% for key, label in periods %}<a href="/admin/pilot-summary?direction={{ pls_direction }}&period={{ key }}" class="{{ 'on' if key == period }}">{{ label }}</a>{% endfor %}</nav>
   </section>
 
   <section class="pls-box" aria-label="Итого за период">
@@ -57,7 +57,7 @@
   <section class="pls-box" aria-label="Сравнение периодов">
     <div class="pls-scroll"><table>
       <thead><tr><th>Период</th>{% for key, label in metrics %}<th>{{ label }}</th>{% endfor %}<th>Макс. ожидание</th></tr></thead>
-      <tbody>{% for key, label in periods %}{% set r = results[key] %}<tr><td><a href="/admin/pilot-summary?direction={{ direction }}&period={{ key }}">{{ label }}</a></td>{% for mk, ml in metrics %}<td>{{ r.totals[mk] }}</td>{% endfor %}<td>{{ r.max_wait|round(0)|int }} мин</td></tr>{% endfor %}</tbody>
+      <tbody>{% for key, label in periods %}{% set r = results[key] %}<tr><td><a href="/admin/pilot-summary?direction={{ pls_direction }}&period={{ key }}">{{ label }}</a></td>{% for mk, ml in metrics %}<td>{{ r.totals[mk] }}</td>{% endfor %}<td>{{ r.max_wait|round(0)|int }} мин</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
 

@@ -9,7 +9,7 @@
   <form method="get" class="period-switch">
     {% for key, label in report_directions|default(directions) %}
     <button name="direction" value="{{ key }}"
-            class="btn {% if direction == key %}btn-brand{% else %}btn-ghost{% endif %}">{{ label }}</button>
+            class="btn {% if report_direction|default(direction) == key %}btn-brand{% else %}btn-ghost{% endif %}">{{ label }}</button>
     {% endfor %}
   </form>
 </div>
