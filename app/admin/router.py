@@ -918,6 +918,13 @@ async def set_direction(request: Request, direction: str = Form(""),
     return RedirectResponse("/admin", status_code=303)
 
 
+async def _reports_conversations() -> list:
+    """Диалоги для `compute_reports`: без истории, с датой первого сообщения."""
+    store = get_conversation_store()
+    loader = getattr(store, "all_conversations_for_reports", None)
+    return await (loader() if loader else store.all_conversations())
+
+
 @router.get("/reports", response_class=HTMLResponse)
 async def reports(request: Request, direction: str = "",
                   manager: dict = Depends(require_admin)):
@@ -941,7 +948,7 @@ async def reports(request: Request, direction: str = "",
     # фильтруется отдельно). Выбор направления — только у полного админа. Ревью 29.11.
     chosen, switch = report_direction(manager, direction)
 
-    convs = _filter_conversations(await get_conversation_store().all_conversations(), manager)
+    convs = _filter_conversations(await _reports_conversations(), manager)
     tasks = []
     try:
         from app.domain.calendar_tasks import CalendarTaskService

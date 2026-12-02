@@ -159,7 +159,8 @@ async def report_numbers(request: Request, manager: dict, args: dict) -> dict:
         request.state.assistant_reports = memo
     if direction in memo:
         return memo[direction]
-    convs = _filter_conversations(await get_conversation_store().all_conversations(), manager)
+    from app.admin.router import _reports_conversations
+    convs = _filter_conversations(await _reports_conversations(), manager)
     tasks = []
     try:
         from app.domain.calendar_tasks import CalendarTaskService

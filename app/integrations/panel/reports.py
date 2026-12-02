@@ -115,6 +115,9 @@ def compute_reports(conversations: Iterable[Any], tasks: Iterable[Any] = (), *,
         own = _aware(getattr(c, "created_at", None))
         if own is not None:
             return own
+        first = _aware(getattr(c, "first_message_at", None))
+        if first is not None:
+            return first
         stamps = [_aware(getattr(m, "created_at", None)) for m in (getattr(c, "messages", None) or [])]
         stamps = [s for s in stamps if s is not None]
         return min(stamps) if stamps else None
