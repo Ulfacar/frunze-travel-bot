@@ -114,7 +114,7 @@
         {% if workday_on and cases_write_on %}
         {% if c.funnel=='visa' or precontract_all_directions_on and c.funnel in ('tours','tickets') %}<a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/preliminary">Открыть карточку до договора</a>{% endif %}
         {% if kg_entry_case_url %}<a class="chat-menu-action" href="{{ kg_entry_case_url }}">Визовая заявка (КР)</a>{% endif %}
-        <a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/contract">{% if simple_on %}Договор подписан — оформить и внести оплату{% else %}Договор подписан → создать услугу{% endif %}</a>
+        {% if not polish_on %}<a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/contract">{% if simple_on %}Договор подписан — оформить и внести оплату{% else %}Договор подписан → создать услугу{% endif %}</a>{% endif %}
         {% endif %}{# Простой режим: перехват и возврат — на виду, в строке «кто отвечает» под шапкой.
            Одно действие — одно место, поэтому в меню их нет. #}{% if not simple_on %}{% if c.intercepted %}
         <button type="button" class="chat-menu-action" hx-post="/admin/conversation/{{ c.user_id }}/release" hx-target="#chat" hx-swap="innerHTML">{{ chat_icon('return') }}Вернуть боту</button>
@@ -139,6 +139,9 @@
       </div>
     </details>
   </header>
+  {% if polish_on and workday_on and cases_write_on %}
+  <div class="chat-contract-action"><a class="chat-menu-action" href="/admin/conversation/{{ c.user_id|urlencode }}/contract">{% if simple_on %}Договор подписан — оформить и внести оплату{% else %}Договор подписан → создать услугу{% endif %}</a></div>
+  {% endif %}
   {% if simple_on %}
   {#- Простой режим: кто сейчас отвечает клиенту — словами, и переключатель рядом.
       Раньше это была цветная точка в шапке, а «Перехватить» и «Вернуть боту» жили

@@ -362,6 +362,7 @@ class Settings(BaseSettings):
     # замер 21.10 показал 199 интерактивных элементов в инбоксе при том, что рабочий
     # путь менеджера задействует пять. Дефолт OFF: выключили — панель прежняя.
     panel_simple_mode_enabled: bool = False
+    panel_polish_dec_enabled: bool = False
     # Пилот анкеты въезда из визовой услуги: прежний full-admin scope, default OFF.
     admin_kg_entry_enabled: bool = False
     # DEC-07 authority must be explicitly configured after an owner decision.

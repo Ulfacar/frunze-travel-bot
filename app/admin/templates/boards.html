@@ -600,6 +600,7 @@
 {% endblock %}
 
 {% block content %}
+  <div id="board-action-status" role="status" hidden style="position:fixed;bottom:16px;left:16px;right:16px;z-index:2000;padding:12px;background:var(--surface);color:var(--hot);border:1px solid var(--hot);border-radius:8px"></div>
 <main class="layout">
     <section id="board" hx-get="/admin/inbox" hx-trigger="load" hx-swap="innerHTML"></section>
     <aside id="chat">
@@ -966,10 +967,17 @@
       updateInboxSelection(fresh);
       _pollStats();
     }
+    function boardActionStatus(message) {
+      var status = document.getElementById('board-action-status');
+      if (!status) return;
+      status.textContent = message;
+      status.hidden = !message;
+    }
     async function archiveSelectedInbox(el) {
       var root = _attentionRoot(el);
       var ids = _selectedInboxBoxes(root).map(function (box) { return box.value; });
       if (!ids.length) return;
+      boardActionStatus('');
       var body = new URLSearchParams();
       ids.forEach(function (id) { body.append('user_ids', id); });
       try {
@@ -978,21 +986,25 @@
           headers: { 'HX-Request': 'true', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
           body: body.toString(),
         });
-        if (r.ok) _replaceAttention(await r.text());
-      } catch (_) { /* следующий автоопрос подтянет состояние */ }
+        if (!r.ok) throw new Error('archive HTTP ' + r.status);
+        _replaceAttention(await r.text());
+      } catch (_) { boardActionStatus('Не удалось архивировать диалоги — обновите страницу и попробуйте снова.'); }
     }
     async function archiveNoiseInbox(el) {
       var n = parseInt((el && el.getAttribute('data-noise-count')) || '0', 10) || 0;
       if (!n || !confirm('Заархивировать ' + n + ' рекламных/без диалога?')) return;
+      boardActionStatus('');
       try {
         var r = await fetch('/admin/conversations/archive-noise', {
           method: 'POST',
           headers: { 'HX-Request': 'true' },
         });
-        if (r.ok) _replaceAttention(await r.text());
-      } catch (_) { /* следующий автоопрос подтянет состояние */ }
+        if (!r.ok) throw new Error('archive HTTP ' + r.status);
+        _replaceAttention(await r.text());
+      } catch (_) { boardActionStatus('Не удалось архивировать диалоги — обновите страницу и попробуйте снова.'); }
     }
     async function archiveConversation(userId, ev) {
+      boardActionStatus('');
       if (ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -1002,13 +1014,13 @@
           method: 'POST',
           headers: { 'HX-Request': 'true' },
         });
-        if (!r.ok) return;
+        if (!r.ok) throw new Error('archive HTTP ' + r.status);
         refreshCurrentList();
         var panel = document.querySelector('#chat .panel');
         if (panel && document.getElementById('composer-' + userId)) {
           document.getElementById('chat').innerHTML = '<div class="panel"><div class="panel-empty"><span>Диалог архивирован</span></div></div>';
         }
-      } catch (_) { /* сеть моргнула — следующий автообновление подтянет состояние */ }
+      } catch (_) { boardActionStatus('Не удалось архивировать диалог — обновите страницу и попробуйте снова.'); }
     }
     // Прокрутка переписки. Два разных случая, и путать их нельзя:
     //   ОТКРЫЛИ ДРУГОЙ ДИАЛОГ — всегда показываем последнюю реплику. Иначе менеджер
@@ -1086,7 +1098,10 @@
           // отсюда delayOnTouchOnly. Своих жестов не пишем: это штатные опции Sortable.
           delay: 220, delayOnTouchOnly: true, touchStartThreshold: 6,
           ghostClass: 'card-ghost', fallbackClass: 'card-fallback', forceFallback: true,
-          onStart: function () { _dragging = true; window.__boardDragging = true; },
+          onStart: function (evt) {
+            _dragging = true; window.__boardDragging = true;
+            evt.item._boardNextSibling = evt.item.nextSibling;
+          },
           onEnd: onCardMoved,
         });
       });
@@ -1102,13 +1117,26 @@
       var uid = card.getAttribute('data-uid');
       var stage = toCol && toCol.getAttribute('data-col');
       if (!uid || !stage) return;
+      boardActionStatus('');
+      _dragging = true;
+      window.__boardDragging = true;
       try {
-        await fetch('/admin/conversation/' + encodeURIComponent(uid) + '/stage', {
+        var r = await fetch('/admin/conversation/' + encodeURIComponent(uid) + '/stage', {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'HX-Request': 'true' },
           body: 'stage=' + encodeURIComponent(stage),
         });
-      } catch (_) { /* офлайн — следующее авто-обновление подтянет истину с сервера */ }
+        if (!r.ok) throw new Error('stage HTTP ' + r.status);
+      } catch (_) {
+        var next = card._boardNextSibling;
+        evt.from.insertBefore(card, next && next.parentNode === evt.from ? next : null);
+        boardActionStatus('Не удалось перенести карточку — обновите страницу и попробуйте снова.');
+        return;
+      } finally {
+        delete card._boardNextSibling;
+        _dragging = false;
+        window.__boardDragging = false;
+      }
       // Перерисовать доску: пересчитать счётчики колонок и порядок (ждут дольше — наверх).
       var board = document.querySelector('#board [data-board]');
       var funnel = board && board.getAttribute('data-funnel');

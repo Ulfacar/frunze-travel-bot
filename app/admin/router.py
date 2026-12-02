@@ -1436,6 +1436,12 @@ FEATURE_FLAGS = {
         "default": lambda: False,
         "note": lambda: "",
     },
+    "panel_polish_dec_enabled": {
+        "title": "Шлифовка панели (декабрь)",
+        "desc": "Сегодня первым, свёрнутая просрочка, WhatsApp и договор на виду, перенос на телефоне.",
+        "default": lambda: settings.panel_polish_dec_enabled,
+        "note": lambda: "",
+    },
     "panel_simple_mode_enabled": {
         "title": "Простой режим панели",
         "desc": ("Порог входа для менеджера: вторичные действия прячутся, пока не нужны "
@@ -2746,6 +2752,7 @@ async def _render_conversation(user_id: str, request: Request, manager: dict, *,
     can_take_colleague = bool(busy_by) and not is_full_admin and await take_colleague_enabled()
     return templates.TemplateResponse(request, "_conversation.html", {
         "c": conv,
+        "polish_on": await _media_flag("panel_polish_dec_enabled"),
         "precontract_all_directions_on": await _media_flag("precontract_all_directions_enabled"),
         "send_form_key": secrets.token_hex(16),
         "media_view_on": await _media_flag("panel_media_view_enabled"),
@@ -4177,10 +4184,14 @@ async def task_reschedule(user_id: str, task_id: int, request: Request,
 
 
 async def _fetch_calendar_tasks(manager: dict, date_from: date, date_to: date, *,
-                                include_terminal: bool = False) -> list:
+                                include_terminal: bool = False,
+                                load_state: dict | None = None) -> list:
     """Tasks in the range for the calendar. Full-admin → all; else own only.
     Active tasks use a wider lower bound so overdue ones surface; done/cancelled ones are
-    never back-filled — only the visible range (that's the 'сделано' counter). Fail-safe."""
+    never back-filled — only the visible range (that's the 'сделано' counter).
+    Optional load_state lets the calendar distinguish a failed read from an empty day;
+    callers outside the calendar retain the existing empty-list fallback.
+    """
     try:
         from app.domain.calendar_tasks import CalendarTaskService
         scoped = _manager_bot_scope(manager) is not None
@@ -4202,6 +4213,8 @@ async def _fetch_calendar_tasks(manager: dict, date_from: date, date_to: date, *
             return rows
     except Exception:  # noqa: BLE001
         log.debug("calendar: fetch failed", exc_info=True)
+        if load_state is not None:
+            load_state["tasks_load_error"] = True
         return []
 
 
@@ -4246,11 +4259,13 @@ async def calendar_view(request: Request, manager: dict = Depends(require_admin)
     is_admin = _manager_bot_scope(manager) is None
     simple_list = (bool(getattr(request.state, "simple_on", settings.panel_simple_mode_enabled))
                    and not is_admin)
+    load_state = {"tasks_load_error": False}
+    polish_on = await _media_flag("panel_polish_dec_enabled")
     if not view:
         view = "list" if simple_list else "day"
     if view == "list" and simple_list:
         tomorrow = today + timedelta(days=1)
-        rows = await _fetch_calendar_tasks(manager, today, tomorrow)
+        rows = await _fetch_calendar_tasks(manager, today, tomorrow, load_state=load_state)
         convs = await _conv_map({t.user_id for t in rows if t.user_id}, manager)
         cards = [c for c in (_task_ui(t, today, convs.get(t.user_id or "")) for t in rows)
                  if c["active"]]
@@ -4259,6 +4274,7 @@ async def calendar_view(request: Request, manager: dict = Depends(require_admin)
         overdue = sorted((c for c in cards if c["date"] < today),
                          key=lambda c: (c["date_iso"], c["time"] or "99:99"))
         return templates.TemplateResponse(request, "calendar.html", {
+            **load_state, "polish_on": polish_on,
             "manager": manager, "is_admin": is_admin, "view": "list",
             "anchor_iso": today.isoformat(), "today_iso": today.isoformat(),
             "tomorrow_iso": tomorrow.isoformat(), "is_today": True,
@@ -4276,7 +4292,8 @@ async def calendar_view(request: Request, manager: dict = Depends(require_admin)
     else:
         view, d_from, d_to = "day", anchor, anchor
 
-    rows = await _fetch_calendar_tasks(manager, d_from, d_to, include_terminal=(view == "day"))
+    rows = await _fetch_calendar_tasks(manager, d_from, d_to, include_terminal=(view == "day"),
+                                      load_state=load_state)
     convs = await _conv_map({t.user_id for t in rows if t.user_id}, manager)
     cards = [_task_ui(t, today, convs.get(t.user_id or "")) for t in rows]
 
@@ -4318,6 +4335,7 @@ async def calendar_view(request: Request, manager: dict = Depends(require_admin)
 
     step = 7 if view == "week" else 1
     return templates.TemplateResponse(request, "calendar.html", {
+        **load_state, "polish_on": polish_on,
         "manager": manager,
         "is_admin": _manager_bot_scope(manager) is None,
         "view": view,

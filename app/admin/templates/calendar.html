@@ -109,6 +109,17 @@
     .move input { border:1px solid var(--border-2); border-radius:var(--r-sm); padding:7px 9px; font:inherit; font-size:14px;
                   background:var(--surface); color:var(--text); }
 
+{% if polish_on %}
+    @media (max-width:600px) {
+      .acts > .move[open], .acts > .task-more[open] { flex-basis:100%; min-width:0; max-width:100%; }
+      .move { min-width:0; max-width:100%; }
+      .move[open] { width:100%; }
+      .move .pop { position:static; margin-top:6px; max-width:100%; box-sizing:border-box; flex-wrap:wrap; }
+      .move .pop form { flex-wrap:wrap; min-width:0; max-width:100%; }
+      .move input, .task-more input { min-width:0; max-width:100%; box-sizing:border-box; }
+      .task-more-body, .task-more-body form { min-width:0; max-width:100%; box-sizing:border-box; }
+    }
+{% endif %}
     .empty { background:var(--surface); border:1px dashed var(--border-2); border-radius:var(--r-lg);
              padding:26px; text-align:center; color:var(--muted); }
     .empty .big { display:grid; place-items:center; margin-bottom:8px; color:var(--faint); }
@@ -296,6 +307,7 @@
           {% endif %}
           {% if t.user_id %}<a class="btn" href="/admin?open={{ t.user_id | urlencode }}">Открыть чат</a>{% endif %}
           {% if t.tel %}<a class="btn" href="{{ t.tel }}">{{ ic.icon("phone", 16) }}Позвонить</a>{% endif %}
+          {% if polish_on and t.wa %}<a class="btn wa" href="{{ t.wa }}" target="_blank" rel="noopener">{{ ic.icon("whatsapp", 16) }}WhatsApp</a>{% endif %}
           <details class="task-more"><summary class="btn sm">Ещё</summary><div class="task-more-body">
             <form method="post" action="/admin/calendar/task/{{ t.id }}/reschedule" style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
               <input type="date" name="scheduled_date" value="{{ t.date_iso }}" required aria-label="Новая дата">
@@ -313,8 +325,10 @@
     </article>
     {%- endmacro %}
 
-    {% if view == 'list' %}
-    {# ---------- простой список менеджера: просрочено → сегодня → завтра ---------- #}
+    {% if tasks_load_error %}
+    <div class="empty" role="alert">Не удалось загрузить задачи — обновите страницу</div>
+    {% elif view == 'list' %}
+    {# ---------- простой список менеджера ---------- #}
     <div class="dayhead">
       <div class="row1">
         <h1>Мои дела</h1>
@@ -338,7 +352,7 @@
       </form>
     </details>
 
-    {% if overdue %}
+    {% if overdue and not polish_on %}
     <div class="sec danger"><h2>Просрочено</h2><span class="n">{{ overdue|length }}</span></div>
     {% for t in overdue %}{{ task_simple(t, 'overdue') }}{% endfor %}
     {% endif %}
@@ -347,6 +361,13 @@
     {% for t in today_cards %}{{ task_simple(t, 'today') }}{% else %}
     <div class="empty">На сегодня дел нет. Напоминание ставится в чате кнопкой «Напомнить» или здесь — «Добавить дело или звонок».</div>
     {% endfor %}
+
+    {% if polish_on and overdue %}
+    <details class="overdue-tasks">
+      <summary class="sec danger">Просрочено <span class="n">{{ overdue|length }}</span></summary>
+      {% for t in overdue %}{{ task_simple(t, 'overdue') }}{% endfor %}
+    </details>
+    {% endif %}
 
     <div class="sec"><h2>Завтра</h2><span class="n">{{ tomorrow_cards|length }}</span></div>
     {% for t in tomorrow_cards %}{{ task_simple(t, 'tomorrow') }}{% else %}
@@ -387,11 +408,12 @@
       </form>
     </details>
 
-    {% if overdue %}
+    {% if overdue and not polish_on %}
     <div class="sec danger"><h2>Просрочено</h2><span class="n">{{ overdue|length }}</span></div>
     {% for t in overdue %}{{ task_card(t) }}{% endfor %}
     {% endif %}
 
+    {% if polish_on %}<div class="sec"><h2>{{ 'Сегодня' if is_today else day_title }}</h2><span class="n">{{ timed|length + untimed|length }}</span></div>{% endif %}
     {% if timed %}
     <div class="sec"><h2>По времени</h2><span class="n">{{ timed|length }}</span></div>
     {% for t in timed %}{{ task_card(t) }}{% endfor %}
@@ -400,6 +422,13 @@
     {% if untimed %}
     <div class="sec"><h2>В течение дня</h2><span class="n">{{ untimed|length }}</span></div>
     {% for t in untimed %}{{ task_card(t) }}{% endfor %}
+    {% endif %}
+
+    {% if polish_on and overdue %}
+    <details class="overdue-tasks">
+      <summary class="sec danger">Просрочено <span class="n">{{ overdue|length }}</span></summary>
+      {% for t in overdue %}{{ task_card(t) }}{% endfor %}
+    </details>
     {% endif %}
 
     {% if not overdue and not timed and not untimed %}
