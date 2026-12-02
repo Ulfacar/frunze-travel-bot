@@ -68,6 +68,9 @@ class ConversationView:
     last_text: str = ""
     last_sender: str = ""
     last_message_at: datetime | None = None
+    # Время первого сообщения. Заполняет только `all_conversations_for_reports`: отчётам
+    # из всей истории нужна лишь эта дата, а полная загрузка 4600 диалогов — ~5 с (03.12).
+    first_message_at: datetime | None = None
     followup_sent: bool = False       # legacy: автодожим отправлен (один раз)
     followup_count: int = 0           # сколько пингов дожима отправлено (ритм ~2×/неделю)
     bitrix_lead_id: str = ""          # id лида Bitrix (зеркало диалога), write-once на диалог
@@ -401,6 +404,17 @@ class MemoryConversationStore:
     async def all_conversations_light(self) -> list[ConversationView]:
         """То же, но без гарантии сообщений — для сводок (buyers), где текст не нужен."""
         return [c for c in self._conv.values() if not c.archived]
+
+    async def all_conversations_for_reports(self) -> list[ConversationView]:
+        """Для отчётов: без истории, но с датой первого сообщения — как в Postgres."""
+        out = []
+        for c in self._conv.values():
+            if c.archived:
+                continue
+            stamps = [m.created_at for m in (getattr(c, "messages", None) or [])
+                      if m.created_at is not None]
+            out.append(replace(c, messages=[], first_message_at=min(stamps) if stamps else None))
+        return out
 
     async def all_conversations_for_cards(self) -> list[ConversationView]:
         """Для инбокса/доски/счётчиков: та же свёртка истории, что в боевом Postgres.
@@ -919,6 +933,28 @@ class PostgresConversationStore:
                 select(Conversation).where(Conversation.archived.is_not(True))
             )).scalars().all()
             return [_view(conv) for conv in rows]
+
+    async def all_conversations_for_reports(self) -> list[ConversationView]:
+        """Для отчётов: скаляры диалога + MIN(created_at) сообщений одним запросом.
+
+        `compute_reports` из истории берёт только дату первого сообщения. Полная загрузка
+        (`all_conversations`) тянула 71 тыс. сообщений ради неё: ~5 с на открытие отчёта."""
+        from sqlalchemy import func
+        from app.integrations.crm.db import Conversation, ConvMessage as Message
+        async with self._sm()() as session:
+            rows = (await session.execute(
+                select(Conversation).where(Conversation.archived.is_not(True))
+            )).scalars().all()
+            firsts = dict((await session.execute(
+                select(Message.conversation_id, func.min(Message.created_at))
+                .group_by(Message.conversation_id)
+            )).all())
+            views = []
+            for conv in rows:
+                v = _view(conv)
+                v.first_message_at = firsts.get(conv.id)
+                views.append(v)
+            return views
 
     async def all_conversations_for_cards(self) -> list[ConversationView]:
         """Карточки инбокса/доски/счётчиков: лёгкие строки + ТОЛЬКО те признаки истории,
