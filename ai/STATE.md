@@ -1,3 +1,11 @@
+# 03.12.2026 02:07 Бишкек — ВЫКАЧЕНО `8397dd4` (фиксы общего входа + K1 OFF) по слову Алана
+
+- Слитый HEAD на VPS: 6929 passed, 1 failed (legacy_upgrade — давний). /health ок.
+- PROD_FUNCTIONALLY_VERIFIED: current_manager — daulet/marsel/grisha(пустой пароль) сессия сброшена, medina/rukovodstvo держатся,
+  подделанный admin=True в cookie у medina → admin False; K1 флаг нет в БД (OFF), в панели есть, allowed=('visa',);
+  тумблеры M1–M3 и fallback ON; лог 3 мин: 0 ERROR, 0 ответов 500; Wappi: 4 профиля health=True.
+- Не проверено: приём сообщений после рестарта (ночь, последнее входящее 01:42) — проверить утром.
+
 # 02.12.2026 (вечер) — на ветке, НЕ на проде: фиксы общего входа + K1 (OFF)
 
 - `f099f34` fix(panel, C): сессия сверяется с MANAGERS на каждом запросе (снятые/закрытые логины теряют cookie сразу),
