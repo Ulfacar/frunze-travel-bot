@@ -424,6 +424,13 @@
   .chat-who { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; padding:7px 10px; flex:none;
     background:var(--s-surface-2); border-bottom:1px solid var(--s-line); font-size:13px; color:var(--s-ink); }
   .chat-who.is-human { background:var(--s-accent-soft); color:var(--s-accent-ink); }
+  /* Шлифовка 12.2026: «Договор подписан» под шапкой — полоса как «Отвечает бот»,
+     а не голая ссылка из меню ⋮ (там отступы даёт само меню). */
+  .chat-contract-action { flex:none; padding:0 10px; background:var(--s-surface-2);
+    border-bottom:1px solid var(--s-line); }
+  .chat-palma .chat-contract-action .chat-menu-action { min-height:40px; padding:0; font-weight:600;
+    color:var(--s-accent-ink); text-decoration:none; }
+  .chat-palma .chat-contract-action .chat-menu-action:hover { text-decoration:underline; }
   .chat-who-text { flex:1 1 auto; min-width:0; font-weight:600; }
   @container (max-width: 420px) { .chat-who { gap:6px; padding:6px 8px; }
     .chat-palma .chat-who-btn { padding:0 10px; gap:4px; } }
