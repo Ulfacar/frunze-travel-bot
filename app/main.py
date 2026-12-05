@@ -142,6 +142,21 @@ _seen_wappi_ids: "OrderedDict[str, None]" = OrderedDict()
 _SEEN_MAX = 2000
 
 
+def _skip_reason(raw: dict) -> str:
+    """Почему событие Wappi не клиентское входящее — для счётчика `wappi_events`."""
+    if is_delivery_status(raw):
+        return "service"
+    if is_outgoing_echo(raw) or (raw.get("wh_type") == "incoming_message"
+                                 and raw.get("is_me", False)):
+        return "echo"         # ответ менеджера с телефона / из Битрикса, наша же реплика
+    if raw.get("wh_type") == "incoming_message":
+        if raw.get("type") == "reaction":
+            return "reaction"
+        if raw.get("chat_type", "dialog") == "group":
+            return "group"
+    return "service"          # авторизация и прочие служебные события
+
+
 def _seen_before(event_id: str) -> bool:
     """True, если событие с таким id уже обрабатывали (защита от дублей доставки)."""
     if not event_id:
@@ -521,8 +536,10 @@ async def wappi_webhook(request: Request) -> dict:
         # ответ менеджера с телефона до нас не долетает. Нам нужно увидеть, какие события Wappi
         # шлёт на самом деле — ждём wh_type=incoming_message + is_me=true. Только форма события,
         # без телефона и текста: в логах не должно быть персональных данных.
-        log.info("wappi event: wh_type=%s is_me=%s type=%s",
-                 raw.get("wh_type"), raw.get("is_me"), raw.get("type"))
+        log.info("wappi event: wh_type=%s is_me=%s type=%s chat_type=%s",
+                 raw.get("wh_type"), raw.get("is_me"), raw.get("type"), raw.get("chat_type"))
+        if not is_incoming_user_message(raw):
+            observ.note_wappi_event(_skip_reason(raw))
 
         # Чужое НЕклиентское событие по каналу — доказательство, что труба от Wappi до нас
         # работает, и адрес вебхука ни при чём. Нужно сторожу тишины: собственный счётчик
@@ -564,20 +581,29 @@ async def wappi_webhook(request: Request) -> dict:
         profile_id = str(raw.get("profile_id", ""))
         orchestrator = _wappi_orchestrators.get(profile_id)
         if orchestrator is None:
+            observ.note_wappi_event("unknown_profile")
             log.warning("Wappi-событие без сопоставленного бота (profile_id=%s)", profile_id)
             continue
 
         from app.core.kg_dialogue import declared
         managed = declared(orchestrator.channel, raw.get('chatId') or raw.get('from') or '')
         if not managed and _seen_before(str(raw.get("id", ""))):
+            observ.note_wappi_event("duplicate")
             continue  # Managed routes use durable per-route identity and body conflict detection.
 
         observ.note_inbound()
         # Отметка живости КОНКРЕТНОГО канала: агрегат выше не показывает смерть части.
         from app.core import channel_heartbeat
         await channel_heartbeat.note_inbound(getattr(orchestrator.bot, "id", "") or "")
-        msg = await orchestrator.channel.parse(raw)
-        await orchestrator.handle(msg)
+        try:
+            msg = await orchestrator.channel.parse(raw)
+            await orchestrator.handle(msg)
+        except BaseException:
+            observ.note_wappi_event("error")   # ответ вебхука и проброс — как раньше
+            raise
+        # Managed-маршрут (kg) дедуплицирует сам и в своём хранилище: «handled» тут соврал бы
+        # про повторы, поэтому он учитывается отдельно.
+        observ.note_wappi_event("managed" if managed else "handled")
         handled += 1
 
     return {"ok": True, "handled": handled}

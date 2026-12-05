@@ -150,6 +150,17 @@ def merge_qualification(known: dict | None, fresh: dict | None) -> dict:
     return out
 
 
+def _where(exc: BaseException) -> str:
+    """Место падения (файл:строка последнего кадра) без текста исключения."""
+    import os
+    import traceback
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return "?"
+    last = frames[-1]
+    return f"{os.path.basename(last.filename)}:{last.lineno}"
+
+
 class Orchestrator:
     """Ведёт диалог одного бота. Если `bot` задан, его сценарий жёстко определяет
     воронку (тур-боты не угадывают её по ключевым словам). Без `bot` (дев-демо в
@@ -546,8 +557,11 @@ class Orchestrator:
             await autoassign.maybe_assign_tours_pilot(
                 phone=msg.user_id, channel=msg.channel, bot_id=self._bot_id,
                 direction=_dir, user_id=self._key(msg))
-        except Exception:  # noqa: BLE001 — лог не критичен для диалога
-            log.warning("panel log_in failed", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — ответ клиенту важнее записи, но сбой обязан быть виден
+            # 04.12.2026: раньше WARNING и всё — сообщение пропадало из панели молча.
+            # Без exc_info: текст исключения БД несёт параметры записи (телефон, текст).
+            record_failure("inbound_log")
+            log.error("panel log_in failed: %s at %s", type(exc).__name__, _where(exc))
         # Зеркало в Bitrix (best-effort, фоном — не блокирует и не роняет обработку).
         from app.integrations.crm import bitrix_mirror
         bitrix_mirror.fire(self._key(msg), sender="client", text=text, phone=msg.user_id,

@@ -1,3 +1,15 @@
+# 04.12.2026 (вечер) — шаг 1 архитектурного ревью: путь «входящее Wappi → запись» видим (ветка, НЕ на проде)
+
+- Ревью архитектуры: Codex (gpt-6-astra), выводы проверены Opus по коду. Порядок шагов: 1) видимость пути входящих,
+  2) перехват Redis/Postgres — один источник, 3) awaiting без полной истории (класс C), 4) вынести вход/общее из router.py до K2.
+- Шаг 1 (M, поведение клиента не меняется): `observ.inbound_log_failures` + ERROR без текста исключения при сбое записи
+  входящего; `observ.wappi_events` по исходу (handled/managed/duplicate/group/reaction/echo/service/unknown_profile/error);
+  `chat_type` в строке «wappi event». Гейт tests/test_inbound_persistence.py: на старом коде 4 из 6 FAIL.
+  Ревью Codex: FIX_REQUIRED (4) → исправлено → APPROVE. Известный пробел — повтор после рестарта пишется дважды — xfail(strict).
+- ДОЛГ (вне шага 1): `panel log_out failed` (сохранение ответа бота, orchestrator.py ~615) — WARNING с exc_info: молча и
+  может вывести телефон/текст из исключения БД. Лечить тем же приёмом отдельным шагом.
+- Счётчики пока не выведены на /admin/system (видны через observ.snapshot()).
+
 # 04.12.2026 19:11 Бишкек — ВЫКАЧЕНО `3da8d32` (стиль полосы «Договор подписан» под шапкой чата) по слову Алана
 
 - Дефект P1 найден на скриншоте прода (Chrome headless, рамка 390/1366, страницы через ASGITransport + подписанная cookie, только GET):

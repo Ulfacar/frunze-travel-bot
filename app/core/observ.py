@@ -16,8 +16,13 @@ from typing import Any
 
 from starlette.datastructures import MutableHeaders
 
-_COUNTERS: dict[str, int] = {"llm_failures": 0, "send_failures": 0}
-_LAST_TS: dict[str, float] = {"llm_failure_ts": 0.0, "send_failure_ts": 0.0}
+_COUNTERS: dict[str, int] = {"llm_failures": 0, "send_failures": 0, "inbound_log_failures": 0}
+_LAST_TS: dict[str, float] = {"llm_failure_ts": 0.0, "send_failure_ts": 0.0,
+                              "inbound_log_failure_ts": 0.0}
+# Исход каждого события вебхука Wappi: handled / duplicate / group / reaction / echo /
+# service / unknown_profile. 04.12.2026 полчаса ушло на «40 событий — 0 в базе», а это
+# были групповые чаты: без разбивки по исходу тишина в базе неотличима от потери.
+_WAPPI_EVENTS: dict[str, int] = {}
 _INBOUND: dict[str, float] = {"ts": 0.0}
 # Сработки валидатора ответов по виду нарушения (markdown, possible_visa_guarantee, …) —
 # чтобы видеть, как часто модель отклоняется от политики, не калеча ответ.
@@ -28,7 +33,7 @@ log = logging.getLogger("observ")
 
 
 def record_failure(kind: str) -> None:
-    """kind: 'llm' | 'send'. Увеличить счётчик и запомнить время последнего сбоя."""
+    """kind: 'llm' | 'send' | 'inbound_log' (входящее не записалось в панель). Увеличить счётчик и запомнить время последнего сбоя."""
     _COUNTERS[f"{kind}_failures"] = _COUNTERS.get(f"{kind}_failures", 0) + 1
     _LAST_TS[f"{kind}_failure_ts"] = time.time()
 
@@ -36,6 +41,11 @@ def record_failure(kind: str) -> None:
 def note_validation(kind: str) -> None:
     """Зафиксировать сработку валидатора исходящего ответа (по виду нарушения)."""
     _VALIDATIONS[kind] = _VALIDATIONS.get(kind, 0) + 1
+
+
+def note_wappi_event(outcome: str) -> None:
+    """Учесть событие вебхука Wappi по исходу (без телефона и текста)."""
+    _WAPPI_EVENTS[outcome] = _WAPPI_EVENTS.get(outcome, 0) + 1
 
 
 def note_inbound() -> None:
@@ -116,6 +126,7 @@ def snapshot() -> dict:
         out[key] = ts
         out[key.replace("_ts", "_ago")] = round(now - ts, 1) if ts else None
     out["validations"] = dict(_VALIDATIONS)
+    out["wappi_events"] = dict(_WAPPI_EVENTS)
     out["usage_daily"] = {
         day: {
             **{k: v for k, v in values.items() if k != "by_model"},
@@ -134,6 +145,7 @@ def reset() -> None:
         _LAST_TS[k] = 0.0
     _INBOUND["ts"] = 0.0
     _VALIDATIONS.clear()
+    _WAPPI_EVENTS.clear()
     _USAGE_DAILY.clear()
 
 
