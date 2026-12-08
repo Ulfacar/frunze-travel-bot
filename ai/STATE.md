@@ -7,7 +7,7 @@
   Полный прогон VPS: `/root/frunze-ci/out/pytest-1208.txt` (запущен 08.12, итог не снят). На прод НЕ выкачено.
   Долг от Codex: счётчики inbound/outbound_log не выведены на /admin/system и в алерты (watchdog.py:51).
 - `27d97ef` `scripts/onboarding/build_pdf.py` — сборка PDF без паролей. PDF руководителей (вход rukovodstvo) собраны
-  в `Рабочий стол\Проекты\Frunze Travel6-12 — руководители (вход rukovodstvo)\`. Старые PDF «с паролем»
+  в `Рабочий стол/Проекты/Frunze Travel/2026-12 — руководители (вход rukovodstvo)/`. Старые PDF «с паролем»
   (30.11) содержат мёртвые логины grisha/daulet/marsel и ЖИВОЙ пароль grisha-admin — удалить после раздачи.
 - Шаг 2 (перехват): карточка `ai/tasks/2026-12-08-intercept-single-source.md`. Доказано на проде: 8 диалогов за 30 дней,
   где бот ответил поверх менеджера, все после паузы > 7 дней (TTL Redis). NEEDS_HUMAN_DECISION: сколько дней
