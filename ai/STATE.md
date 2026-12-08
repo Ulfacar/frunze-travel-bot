@@ -5,7 +5,7 @@
 - `f63488a` fix(observ, M): `panel log_out failed` → ERROR без PII + `outbound_log_failures`. Гейт: на старом коде FAIL.
   Ревью Codex gpt-6-astra (кросс-вендор, снова работает): APPROVE, мутацией подтвердил. Локально 14 passed.
   Полный прогон VPS ci-1208 (`f63488a`): 6962 passed, 1 failed — давний legacy_upgrade, 504 skipped, 1 xfailed. На прод НЕ выкачено.
-  Долг от Codex: счётчики inbound/outbound_log не выведены на /admin/system и в алерты (watchdog.py:51).
+  `b056cfd` счётчики выведены на /admin/system (Codex APPROVE, 87 passed локально). Алерты по ним — НЕ сделано (класс C, нужна калибровка).
 - `27d97ef` `scripts/onboarding/build_pdf.py` — сборка PDF без паролей. PDF руководителей (вход rukovodstvo) собраны
   в `Рабочий стол/Проекты/Frunze Travel/2026-12 — руководители (вход rukovodstvo)/`. Старые PDF «с паролем»
   (30.11) содержат мёртвые логины grisha/daulet/marsel и ЖИВОЙ пароль grisha-admin — удалить после раздачи.
