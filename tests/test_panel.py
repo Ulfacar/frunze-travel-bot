@@ -1287,3 +1287,20 @@ def test_the_visa_board_renders_with_its_own_columns(monkeypatch):
     assert tours.status_code == 200 and "Подбор / оценка" in tours.text
     asyncio.run(flags.set_flag("board_columns_by_direction_enabled", False))
     flags.reset()
+
+
+def test_system_page_shows_panel_write_failures():
+    """08.12.2026: сбои записи входящего/ответа бота в панель видны на «Статус системы»,
+    а не только в ERROR-логе (долг из ревью Codex к f63488a)."""
+    from app.core import observ
+    _clear_memory()
+    observ.reset()
+    try:
+        observ.record_failure("inbound_log")
+        observ.record_failure("outbound_log")
+        observ.record_failure("outbound_log")
+        html = _auth_client().get("/admin/system").text
+        assert "Сбои записи в панель" in html
+        assert "входящие 1" in html and "ответы бота 2" in html
+    finally:
+        observ.reset()

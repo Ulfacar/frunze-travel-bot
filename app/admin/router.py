@@ -1192,6 +1192,9 @@ async def system(request: Request, manager: dict = Depends(require_full_admin)):
         "send_failures": snap.get("send_failures", 0),
         "llm_failure_ago": snap.get("llm_failure_ago"),
         "send_failure_ago": snap.get("send_failure_ago"),
+        # Сообщение не записалось в панель (клиенту ответ при этом ушёл) — 08.12.2026.
+        "inbound_log_failures": snap.get("inbound_log_failures", 0),
+        "outbound_log_failures": snap.get("outbound_log_failures", 0),
         # Подбор туров: и расход квоты, и РЕЗУЛЬТАТ. Раньше в панели не было ни того, ни
         # другого — поэтому месяц пустых подборов прошёл незамеченным.
         "tours_health": await tours_health.status(),

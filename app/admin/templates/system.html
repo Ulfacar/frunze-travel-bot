@@ -70,6 +70,11 @@
           {% if s.send_failure_ago is not none %}<span class="muted" style="font-size:12px">{{ (s.send_failure_ago/60)|round(0,'floor')|int }} мин назад</span>{% endif %}</div>
       </div>
       <div class="card">
+        <div class="l">Сбои записи в панель (с рестарта)</div>
+        {% set pw = (s.inbound_log_failures or 0) + (s.outbound_log_failures or 0) %}
+        <div class="v"><span class="dot {{ 'ok' if pw == 0 else 'bad' }}"></span><span class="mono">входящие {{ s.inbound_log_failures or 0 }} · ответы бота {{ s.outbound_log_failures or 0 }}</span></div>
+      </div>
+      <div class="card">
         <div class="l">Подбор туров сегодня</div>
         <div class="v">
           <span class="dot {{ 'bad' if s.tours_health.zone == 'broken' else ('ok' if s.tours_health.zone == 'ok' else '') }}"></span>
