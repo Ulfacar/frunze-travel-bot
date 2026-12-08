@@ -1,5 +1,7 @@
 # 08.12.2026 — Wappi всё ещё 402; долг log_out закрыт (ветка); шаг 2 разобран — ждёт решения политики
 
+- Handoff: `ai/handoffs/2026-12-08-2355-observ-debt-intercept-analysis.md`. Ждёт Алана: оплата Wappi+OpenRouter, выкат f63488a+b056cfd, A/B/C по шагу 2.
+
 - Прод (чтение 08.12): Wappi не оплачен — за 06–07.12 все ответы бота `failed` (131), статус 4 профилей не читается.
   OpenRouter остаток $1.13 (расход $0.22/сут — потому что отправки нет; после оплаты Wappi ~$1.8/сут → хватит < суток).
 - `f63488a` fix(observ, M): `panel log_out failed` → ERROR без PII + `outbound_log_failures`. Гейт: на старом коде FAIL.
