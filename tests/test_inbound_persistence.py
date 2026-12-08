@@ -219,3 +219,35 @@ def test_redelivery_after_restart_is_not_stored_twice(wired):
     main._seen_wappi_ids.clear()          # рестарт процесса
     _post(main, _incoming("m-1"))
     assert _client_texts(store) == ["нужна виза"]
+
+
+# --- ответ бота: сбой записи тоже не тихий (долг шага 1, закрыт 08.12.2026) ----------
+
+def test_bot_reply_save_failure_is_counted_and_logged_without_personal_data(
+        wired, monkeypatch, caplog):
+    """Запись ответа бота в панель споткнулась: клиенту ответ уходит (как раньше),
+    сбой — ERROR и счётчик `outbound_log_failures`, в логе нет телефона и текста."""
+    from app.core import observ
+    main, store, channel = wired
+    real_add = store.add_message
+
+    async def broken_for_bot(user_id, sender, text, **kw):
+        if sender == "bot":
+            raise RuntimeError(f"db down [parameters: ('{PHONE}', '{text}')]")
+        return await real_add(user_id, sender, text, **kw)
+
+    monkeypatch.setattr(store, "add_message", broken_for_bot)
+    with caplog.at_level(logging.WARNING):
+        resp = _post(main, _incoming())
+
+    assert resp.status_code == 200
+    assert channel.sent, "поведение для клиента не меняется: ответ ушёл"
+    assert _client_texts(store) == ["нужна виза"], "входящее записано"
+    snap = observ.snapshot()
+    assert snap["outbound_log_failures"] == 1
+    assert snap["inbound_log_failures"] == 0
+    records = [r for r in caplog.records if "panel log_out failed" in r.getMessage()]
+    assert records and records[0].levelno == logging.ERROR, "ERROR, а не WARNING"
+    assert "RuntimeError" in records[0].getMessage(), "тип ошибки назван"
+    full = logging.Formatter("%(message)s").format(records[0])
+    assert PHONE not in full and "нужна виза" not in full and "ответ:" not in full

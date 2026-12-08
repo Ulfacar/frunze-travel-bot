@@ -16,9 +16,10 @@ from typing import Any
 
 from starlette.datastructures import MutableHeaders
 
-_COUNTERS: dict[str, int] = {"llm_failures": 0, "send_failures": 0, "inbound_log_failures": 0}
+_COUNTERS: dict[str, int] = {"llm_failures": 0, "send_failures": 0, "inbound_log_failures": 0,
+                             "outbound_log_failures": 0}
 _LAST_TS: dict[str, float] = {"llm_failure_ts": 0.0, "send_failure_ts": 0.0,
-                              "inbound_log_failure_ts": 0.0}
+                              "inbound_log_failure_ts": 0.0, "outbound_log_failure_ts": 0.0}
 # Исход каждого события вебхука Wappi: handled / duplicate / group / reaction / echo /
 # service / unknown_profile. 04.12.2026 полчаса ушло на «40 событий — 0 в базе», а это
 # были групповые чаты: без разбивки по исходу тишина в базе неотличима от потери.
@@ -33,7 +34,7 @@ log = logging.getLogger("observ")
 
 
 def record_failure(kind: str) -> None:
-    """kind: 'llm' | 'send' | 'inbound_log' (входящее не записалось в панель). Увеличить счётчик и запомнить время последнего сбоя."""
+    """kind: 'llm' | 'send' | 'inbound_log' / 'outbound_log' (входящее / ответ бота не записались в панель). Увеличить счётчик и запомнить время последнего сбоя."""
     _COUNTERS[f"{kind}_failures"] = _COUNTERS.get(f"{kind}_failures", 0) + 1
     _LAST_TS[f"{kind}_failure_ts"] = time.time()
 

@@ -611,8 +611,11 @@ class Orchestrator:
                                              channel=msg.channel, bot_id=self._bot_id,
                                              status="pending", phone=msg.user_id,
                                              counts_as_reply=counts_as_reply)
-        except Exception:  # noqa: BLE001
-            log.warning("panel log_out failed", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — ответ клиенту важнее записи, но сбой обязан быть виден
+            # 08.12.2026: как у входящего — ERROR и счётчик. Без exc_info: текст исключения
+            # БД несёт параметры записи (телефон, текст ответа).
+            record_failure("outbound_log")
+            log.error("panel log_out failed: %s at %s", type(exc).__name__, _where(exc))
         try:
             provider = await adapter.send(msg.chat_id, text)
             mark_own(provider)
