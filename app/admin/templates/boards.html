@@ -552,6 +552,14 @@
     #chat .panel.chat-palma { height: min(680px, calc(100dvh - 148px)); }
   }
   @media (max-width: 1180px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  /* Доска (ночь 11.12): пока диалог не открыт, пустая правая панель отнимала треть ширины
+     и обрезала четвёртую колонку. Открыли диалог — панель возвращается. */
+  @media (min-width: 1181px) {
+    .layout:has(#board .board):has(#chat .panel-empty) { grid-template-columns: minmax(0, 1fr); }
+    .layout:has(#board .board) #chat:has(.panel-empty) { display: none; }
+  }
+  /* Отметки на карточке доски переносятся, а не обрезаются («мес…» вместо владельца). */
+  .board .card-foot { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
   @media (max-width: 760px) {
     .layout { padding: 14px; gap: 14px; }
     .inbox-list .card { display: block; padding: 16px; }
