@@ -975,6 +975,21 @@ async def reports(request: Request, direction: str = "",
             log.warning("reports: признаки наличия данных не прочитались")
 
     data = compute_reports(convs, tasks, direction=chosen, data_presence=data_presence)
+    money = None
+    money_error = False
+    if await _media_flag("reports_money_enabled"):
+        from app.core.live_authz import actor_for_request
+        from app.integrations.panel.report_money import load_money_report
+        try:
+            actor = await actor_for_request(manager)
+            async with _domain_sessionmaker()() as s:
+                money = await load_money_report(s, actor=actor, direction=chosen)
+        except Exception:  # noqa: BLE001 — ошибка не превращается в ноль: показываем её
+            log.warning("reports: деньги по договорам не прочитались")
+            money_error = True
+        for key in ("contracts", "payments", "debts"):
+            if money is not None:
+                data["пока_не_считается"].pop(key, None)
     return templates.TemplateResponse(
         request, "reports.html",
         # `direction` затирает шапка (`_chrome`, context_processor идёт ПОСЛЕ контекста
@@ -982,7 +997,8 @@ async def reports(request: Request, direction: str = "",
         {"r": data, "manager": manager, "direction": chosen, "report_direction": chosen,
          "directions": DIRECTIONS if _manager_bot_scope(manager) is None else [],
          "report_directions": switch,
-         "lost_reason_labels": _LOST_REASON_LABELS},
+         "lost_reason_labels": _LOST_REASON_LABELS,
+         "money": money, "money_error": money_error},
         headers={"Cache-Control": "no-store"})
 
 
@@ -1243,6 +1259,14 @@ FEATURE_FLAGS = {
         "title": "Предварительное дело для туров и билетов",
         "desc": "Открывать карточку до договора и записывать подписанный договор для всех направлений.",
         "default": lambda: settings.precontract_all_directions_enabled,
+        "note": lambda: "",
+    },
+    "reports_money_enabled": {
+        "title": "Отчёты: договоры, оплаты, должники",
+        "desc": ("Вместо «не считается» отчёт показывает подписанные договоры за день, неделю и "
+                 "месяц, сумму договоров, полученные оплаты и задолженность по валютам, и список "
+                 "должников со ссылкой на карточку. Считает так же, как карточка дела."),
+        "default": lambda: settings.reports_money_enabled,
         "note": lambda: "",
     },
     "reports_data_aware_enabled": {

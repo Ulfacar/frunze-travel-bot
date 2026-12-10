@@ -620,6 +620,8 @@ class Settings(BaseSettings):
     panel_reports_enabled: bool = False
     precontract_all_directions_enabled: bool = False
     reports_data_aware_enabled: bool = False
+    # Ночь 11.12.2026: отчёт считает договоры, оплаты и долги по делам (report_money). OFF.
+    reports_money_enabled: bool = False
     # Правка Медины 12.11.2026: «комбинированный вариант» — когда менеджер начал
     # общение, система сама переводит лид из «Новый лид» во «В работе», остальные
     # стадии менеджер меняет сам. Признак — сообщение с отправителем `manager`

@@ -97,6 +97,71 @@
   </div>
 </section>
 
+{% macro amt(v) %}{{ '{:,.2f}'.format(v).replace(',', ' ') }}{% endmacro %}
+{% if money_error %}
+<section class="report-blocked">
+  <div class="report-title">Договоры и деньги</div>
+  <p class="report-empty">Не удалось загрузить данные о договорах и оплатах. Это ошибка загрузки, а не ноль.</p>
+</section>
+{% elif money is not none %}
+<section class="report-grid" aria-label="Договоры и деньги">
+  <div class="report-card">
+    <div class="report-title">Договоры подписаны</div>
+    <div class="report-rows">
+      {% for label, value in money.signed.items() %}
+      <div class="report-row"><span class="k">за {{ label }}</span><b>{{ value }}</b></div>
+      {% endfor %}
+      <div class="report-row muted"><span class="k">всего</span><b>{{ money.signed_total }}</b></div>
+      <div class="report-row muted"><span class="k">с оплатой</span><b>{{ money.with_payment }}</b></div>
+      {% if money.amount_unknown %}<div class="report-row muted"><span class="k">сумма уточняется</span><b>{{ money.amount_unknown }}</b></div>{% endif %}
+    </div>
+  </div>
+  {% for cur, t in money.totals.items() %}
+  <div class="report-card">
+    <div class="report-title">Деньги, {{ cur }}</div>
+    <div class="report-rows">
+      <div class="report-row"><span class="k">сумма договоров</span><b>{{ amt(t.agreed) }}</b></div>
+      <div class="report-row"><span class="k">получено</span><b>{{ amt(t.paid) }}</b></div>
+      <div class="report-row {% if t.debt > 0 %}danger{% endif %}"><span class="k">должны клиенты</span><b>{{ amt(t.debt) }}</b></div>
+    </div>
+  </div>
+  {% else %}
+  <div class="report-card">
+    <div class="report-title">Деньги</div>
+    <p class="report-empty">{% if money.signed_total %}У подписанных договоров не указана сумма.{% else %}Подписанных договоров в CRM пока нет.{% endif %}</p>
+  </div>
+  {% endfor %}
+  {% if money.needs_attention %}
+  <div class="report-card">
+    <div class="report-title">Нужен человек</div>
+    <p class="report-empty"><b>{{ money.needs_attention }}</b> — оплата в другой валюте без курса, переплата или незакрытый возврат. Откройте карточки договоров.</p>
+  </div>
+  {% endif %}
+</section>
+{% if money.debtors %}
+<section class="report-blocked report-debtors">
+  <div class="report-title">Должники ({{ money.debtors|length }})</div>
+  <div class="debtors-scroll">
+  <table class="debtors">
+    <thead><tr><th>Договор</th><th>Клиент</th><th>Ведёт</th><th class="num">Сумма</th><th class="num">Оплачено</th><th class="num">Долг</th></tr></thead>
+    <tbody>
+    {% for d in money.debtors %}
+    <tr>
+      <td><a href="/admin/case/{{ d.case_id }}">№ {{ d.case_id }}</a>{% if d.signed_at %}<span class="muted"> · {{ d.signed_at.strftime('%d.%m.%Y') }}</span>{% endif %}</td>
+      <td>{{ (d.phone | phone_h) if d.phone else '—' }}</td>
+      <td>{{ d.owner | who if d.owner else '—' }}</td>
+      <td class="num">{{ amt(d.agreed) }} {{ d.currency }}</td>
+      <td class="num">{{ amt(d.paid) }}</td>
+      <td class="num danger">{{ amt(d.outstanding) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+{% endif %}
+
 <section class="report-blocked">
   <div class="report-title">Пока не считается</div>
   <ul>
@@ -122,5 +187,11 @@
   .report-blocked { background:var(--card,#fff); border:1px solid var(--line,#e3e3e3);
                     border-radius:10px; padding:14px 16px; margin-bottom:20px }
   .report-blocked ul { margin:0; padding-left:18px; color:var(--muted,#6b6b6b); line-height:1.6 }
+  .debtors-scroll { overflow-x:auto }
+  .debtors { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px }
+  .debtors th, .debtors td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line,#e3e3e3); white-space:nowrap }
+  .debtors th { font-weight:600; color:var(--muted,#6b6b6b); font-size:12px }
+  .debtors .num { text-align:right }
+  .debtors .danger { color:#b03a32; font-weight:600 }
 </style>
 {% endblock %}
