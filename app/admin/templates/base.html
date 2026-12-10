@@ -335,7 +335,7 @@
          он ложится на край экрана, а не на конец содержимого, и низ длинных страниц
          (отчёты, карточка договора) уходил под меню (стенд 390px, 11.12). Распорка в
          потоке идёт после содержимого. */
-      body::after { content: ""; display: block; height: calc(64px + env(safe-area-inset-bottom)); }
+      body:has(.main-nav)::after { content: ""; display: block; height: calc(64px + env(safe-area-inset-bottom)); }
       body.chat-open .main-nav { display: none; }
       /* Шапка телефона: бренд и профиль в одной строке, вкладки и поиск — ниже. */
       .topbar > .brand { order: 0; }
