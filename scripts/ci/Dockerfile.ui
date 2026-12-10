@@ -1,0 +1,11 @@
+# Образ UI-этапа CI на VPS: тестовый образ + Playwright с Chromium.
+# Сборка требует сети (один раз); прогоны — с --network none.
+#   docker build -t frunze-ci:ui -f scripts/ci/Dockerfile.ui scripts/ci
+FROM frunze-ci:py312
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir playwright==1.65.2 \
+ && PLAYWRIGHT_BROWSERS_PATH=/ms-playwright playwright install --with-deps chromium \
+ && chmod -R a+rX /ms-playwright
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+USER appuser
