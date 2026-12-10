@@ -38,7 +38,9 @@ CONTRAST_JS = r"""
   function rgb(s){const m=s.match(/[\d.]+/g); return m?m.map(Number):null}
   function lum(c){const a=c.slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});
     return .2126*a[0]+.7152*a[1]+.0722*a[2]}
-  function bg(el){while(el){const c=rgb(getComputedStyle(el).backgroundColor);
+  function bg(el){while(el){const cs=getComputedStyle(el);
+    if(cs.backgroundImage&&cs.backgroundImage!=='none') return null;   // градиент/картинка — не мерим
+    const c=rgb(cs.backgroundColor);
     if(c&&(c.length<4||c[3]>0.5))return c; el=el.parentElement}
     return rgb(getComputedStyle(document.documentElement).backgroundColor)||[255,255,255]}
   const out=[]; const seen=new Set();
@@ -48,7 +50,7 @@ CONTRAST_JS = r"""
     if(!own) continue;
     const r=el.getBoundingClientRect(); const cs=getComputedStyle(el);
     if(r.width<2||r.height<2||cs.visibility==='hidden'||cs.display==='none'||+cs.opacity<.5) continue;
-    const fg=rgb(cs.color); if(!fg) continue; const b=bg(el);
+    const fg=rgb(cs.color); if(!fg) continue; const b=bg(el); if(!b) continue;
     const L1=lum(fg),L2=lum(b); const k=(Math.max(L1,L2)+.05)/(Math.min(L1,L2)+.05);
     if(k<3){const t=el.textContent.trim().slice(0,40); if(seen.has(t))continue; seen.add(t);
       out.push({text:t,ratio:Math.round(k*100)/100,tag:el.tagName.toLowerCase(),cls:el.className&&String(el.className).slice(0,40)})}
@@ -70,7 +72,13 @@ LAYOUT_JS = r"""
     for(const el of document.querySelectorAll('main *, .layout *, body > *:not(.main-nav)')){
       if(nav.contains(el)) continue;
       const r=el.getBoundingClientRect(); if(r.height<4||r.width<4) continue;
-      const cs=getComputedStyle(el); if(cs.position==='fixed') continue;
+      // Только видимое содержимое в потоке: выезжающие панели, поповеры, скрытое — мимо.
+      let off=false;
+      for(let a=el;a&&a!==document.body;a=a.parentElement){const s=getComputedStyle(a);
+        if(s.position==='fixed'||s.position==='sticky'||s.visibility==='hidden'||+s.opacity===0
+           ||(s.transform&&s.transform!=='none'&&a!==el)){off=true;break}}
+      if(off) continue;
+      if(el.closest('details:not([open]) > :not(summary)')) continue;
       if(!last||r.bottom>last) last=r.bottom;
     }
     res.underNav = last!==null ? Math.round(last-navTop) : null;
@@ -227,6 +235,11 @@ def main():
                             elif status >= 400:   # ссылка из панели ведёт в 4xx — сломана
                                 add("error", user, mode, theme, path, "http", status)
                             for e in errors:
+                                # Стенд без сети: внешний ресурс (шрифт, CDN) не грузится. Свои
+                                # ресурсы стенда ловятся отдельно по URL (resource/requestfailed).
+                                if e.startswith("console:") and "ERR_INTERNET_DISCONNECTED" in e:
+                                    add("info", user, mode, theme, path, "offline-ext", e)
+                                    continue
                                 level = ("error" if e.startswith("pageerror")
                                          or e.startswith("resource 5") else "warn")
                                 add(level, user, mode, theme, path, "js", e)
@@ -263,8 +276,11 @@ def write_report(out, pages_total, findings, complete):
                                                  "findings": findings},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
     errs = [f for f in findings if f["level"] == "error"]
+    infos = [f for f in findings if f["level"] == "info"]
+    findings = [f for f in findings if f["level"] != "info"]
     lines = [f"# UI-обход{'' if complete else ' (НЕ ЗАВЕРШЁН)'}: {pages_total} открытий страниц, ошибок {len(errs)}, "
-             f"предупреждений {len(findings) - len(errs)}", ""]
+             f"предупреждений {len(findings) - len(errs)}",
+             f"(инфо: {len(infos)} офлайн-отказов внешних ресурсов — стенд без сети)", ""]
     groups: dict[tuple, list] = {}
     for f in findings:
         groups.setdefault((f["level"], f["kind"], f["path"], str(f["detail"])), []).append(
