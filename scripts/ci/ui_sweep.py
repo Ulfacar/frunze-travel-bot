@@ -101,8 +101,11 @@ def shape(path_query):
     80 карточек /admin/conversation/<id> — один экран, открываем его один раз."""
     u = urlparse(path_query)
     segs = ["{id}" if re.search(r"\d", seg) else seg for seg in u.path.split("/")]
-    keys = sorted({kv.split("=", 1)[0] for kv in u.query.split("&") if kv})
-    return "/".join(segs) + ("?" + "&".join(keys) if keys else "")
+    # Значение без цифр определяет экран (view=week, scope=visa) — сохраняем;
+    # с цифрами (id, дата, страница) — только имя ключа.
+    parts = sorted({(kv.split("=", 1)[0] if re.search(r"\d", kv.partition("=")[2]) else kv)
+                    for kv in u.query.split("&") if kv})
+    return "/".join(segs) + ("?" + "&".join(parts) if parts else "")
 
 
 def in_admin(path):
@@ -221,8 +224,8 @@ def main():
                             status = resp.status if resp else 0
                             if status >= 500:
                                 add("error", user, mode, theme, path, "http", status)
-                            elif status >= 400:
-                                add("warn", user, mode, theme, path, "http", status)
+                            elif status >= 400:   # ссылка из панели ведёт в 4xx — сломана
+                                add("error", user, mode, theme, path, "http", status)
                             for e in errors:
                                 level = ("error" if e.startswith("pageerror")
                                          or e.startswith("resource 5") else "warn")

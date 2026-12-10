@@ -27,13 +27,19 @@ RUN=""; OUT=""; PGID=""; RC=""
 finalize() {
   local code=$?
   [ -n "$RUN" ] || return 0
-  docker rm -f "ci-$RUN" >/dev/null 2>&1 || true
-  [ -n "$PGID" ] && docker rm -f -v "$PGID" >/dev/null 2>&1 || true
   [ -n "$RC" ] || RC=$code; [ "$RC" != 0 ] || [ $code = 0 ] || RC=$code
+  # Итог фиксируется ДО уборки: зависшая уборка не оставит прогон без rc.
   echo "EXIT $RC" >> "$OUT/log.txt"
   echo "$RC" > "$OUT/rc"; date -u +%FT%TZ > "$OUT/finished"
   echo DONE > "$OUT/state"
+  timeout 90 docker rm -f "ci-$RUN" >/dev/null 2>&1 || true
+  if [ -n "$PGID" ] && ! timeout 90 docker rm -f -v "$PGID" >/dev/null 2>&1; then
+    echo "уборка: не удалён контейнер базы $PGID" >> "$OUT/log.txt"
+  fi
 }
+# Прерывание — никогда не успех.
+on_signal() { RC=${RC:-}; [ -n "$RC" ] && [ "$RC" != 0 ] || RC=$1; exit "$1"; }
+trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP
 
 # Прогон: потолок времени и размера лога, чтобы зависание не держало очередь,
 # а разросшийся лог не съел общий с продом диск.
@@ -55,25 +61,25 @@ job() {
   [ -d "$dir" ] || { echo "нет кода $dir" > "$OUT/log.txt"; RC=3; return; }
   case $mode in
     full)
-      capped 9000 docker run --rm --no-healthcheck --name "ci-$RUN" --network none --cpus 3 \
+      capped 9000 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network none --cpus 3 \
         --memory 3g --memory-swap 3g --pids-limit 512 -v "$dir:/app" -w /app \
         -e PYTHONDONTWRITEBYTECODE=1 --entrypoint nice "$IMAGE" -n 10 \
         python -m pytest tests -q -p no:cacheprovider -n 3 && RC=0 || RC=$?
       ;;
     pg)
-      PGID=$(docker run -d --no-healthcheck --name "ci-$RUN-db" --network none --cpus 1 \
+      PGID=$(timeout 120 docker run -d --log-driver none --no-healthcheck --name "ci-$RUN-db" --network none --cpus 1 \
         --memory 512m --memory-swap 512m --pids-limit 256 \
         --tmpfs /var/lib/postgresql/data:size=512m \
         -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci postgres:16)
       local ready=0
       for _ in $(seq 60); do
-        docker exec "$PGID" pg_isready -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
+        timeout 10 docker exec "$PGID" pg_isready -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
       done
       [ $ready = 1 ] || { echo "postgres не поднялся" > "$OUT/log.txt"; RC=4; return; }
       local files
       mapfile -t files < <(cd "$dir" && grep -rl --include='*.py' TEST_POSTGRES_DSN tests | sort)
       [ ${#files[@]} -gt 0 ] || { echo "нет PG-тестов" > "$OUT/log.txt"; RC=5; return; }
-      capped 1800 docker run --rm --no-healthcheck --name "ci-$RUN" --network "container:$PGID" \
+      capped 1800 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network "container:$PGID" \
         --cpus 2 --memory 2g --memory-swap 2g --pids-limit 512 -v "$dir:/app" -w /app \
         -e PYTHONDONTWRITEBYTECODE=1 \
         -e TEST_POSTGRES_DSN=postgresql+asyncpg://postgres:ci@127.0.0.1:5432/ci \
@@ -82,12 +88,12 @@ job() {
       ;;
     ui)
       mkdir -p "$OUT/ui" && chmod 777 "$OUT/ui"
-      capped 3600 docker run --rm --no-healthcheck --name "ci-$RUN" --network none --cpus 2 \
+      capped 3600 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network none --cpus 2 \
         --memory 2g --memory-swap 2g --pids-limit 1024 --shm-size 512m \
         -v "$dir:/app:ro" -v "$OUT/ui:/out" -w /app -e PYTHONDONTWRITEBYTECODE=1 \
         -e STAND_ON=reports_money_enabled,contract_print_enabled \
         --entrypoint bash "$UI_IMAGE" -c '
-          python -u scripts/onboarding/stand.py > /out/stand.log 2>&1 &
+          python -u scripts/onboarding/stand.py 2>&1 | head -c 20000000 > /out/stand.log &
           for _ in $(seq 120); do
             python -c "import socket; socket.create_connection((\"127.0.0.1\", 8111), 1)" 2>/dev/null && break
             sleep 1
