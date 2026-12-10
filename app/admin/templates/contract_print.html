@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Договор № {{ reference or '____' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eee; color: #111; font: 12pt/1.45 Georgia, "Times New Roman", serif; }
+    nav { max-width: 210mm; margin: 16px auto; padding: 0 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+    nav a, nav button { font: 16px/1.4 system-ui, sans-serif; }
+    nav button { padding: 10px 14px; cursor: pointer; }
+    a:focus-visible, button:focus-visible { outline: 3px solid #164da8; outline-offset: 3px; }
+    main { max-width: 210mm; margin: 0 auto 24px; padding: 15mm; background: white; overflow-wrap: anywhere; }
+    h1 { text-align: center; font-size: 17pt; margin: 0 0 16px; }
+    h2 { font-size: 13pt; margin: 18px 0 6px; break-after: avoid; }
+    p { margin: 6px 0; }
+    .meta, .signatures { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+    .missing { font-weight: bold; border-bottom: 2px solid currentColor; }
+    .line { display: inline-block; min-width: 45mm; min-height: 1.3em; border-bottom: 1px solid; vertical-align: bottom; }
+    .signatures { margin-top: 22px; break-inside: avoid; }
+    .signatures p { flex: 1; min-width: 60mm; }
+    @page { size: A4; margin: 15mm; }
+    @media screen and (max-width: 600px) {
+      main { padding: 18px; }
+      .meta, .signatures { display: block; }
+      .meta span { display: block; }
+      .signatures p { margin-top: 18px; }
+    }
+    @media print {
+      nav { display: none !important; }
+      body { background: white; }
+      main { max-width: none; margin: 0; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <nav aria-label="Действия с договором">
+    <a href="/admin/case/{{ case.id }}">Вернуться к делу</a>
+    <button type="button" onclick="window.print()">Печать / сохранить в PDF</button>
+  </nav>
+  <main>
+    <h1>Договор оказания услуг № {{ reference or '____' }}</h1>
+    <div class="meta"><span>г. Бишкек</span><span>Дата подписания: {{ signed_date or 'не подписан' }}</span></div>
+
+    <h2>1. Исполнитель</h2>
+    {% for label, value in company %}
+    <p>{{ label }}: {% if value %}{{ value }}{% else %}<span class="missing">[реквизит не задан]</span>{% endif %}</p>
+    {% endfor %}
+
+    <h2>2. Заказчик</h2>
+    <p>Имя: {% if customer_name %}{{ customer_name }}{% else %}<span class="line" aria-label="Имя для заполнения от руки"></span>{% endif %}</p>
+    <p>Телефон: {% if customer_phone %}{{ customer_phone|phone_h }}{% else %}<span class="line" aria-label="Телефон для заполнения от руки"></span>{% endif %}</p>
+    <p>Паспорт: серия и номер <span class="line"></span></p>
+    <p>Кем выдан: <span class="line"></span></p>
+    <p>Дата выдачи: <span class="line"></span></p>
+
+    <h2>3. Предмет договора</h2>
+    <p>Исполнитель оказывает Заказчику услугу: {{ product.name }}.</p>
+
+    <h2>4. Стоимость и порядок оплаты</h2>
+    <p>Стоимость: {% if amount is not none %}{{ amount }} {{ case.currency }}{% else %}сумма уточняется: {{ case.amount_unknown_reason or '[причина не задана]' }}{% endif %}.</p>
+    {% if product.direction == 'visa' %}
+    <p>Порядок оплаты: предоплата, полная оплата после выдачи всех документов.</p>
+    {% elif product.direction == 'tours' %}
+    <p>Порядок оплаты: предоплата 40%.</p>
+    {% else %}
+    <p>Порядок оплаты: <span class="missing">[порядок оплаты не задан]</span></p>
+    {% endif %}
+
+    {% if product.direction == 'visa' %}
+    <h2>5. Ответственность Исполнителя</h2>
+    <p>Гарантий выдачи визы Исполнитель не даёт: решение принимает консульство/департамент; Исполнитель отвечает за правильную подачу документов.</p>
+    {% endif %}
+
+    <div class="signatures">
+      <p>Подпись Исполнителя<br><span class="line"></span></p>
+      <p>Подпись Заказчика<br><span class="line"></span></p>
+    </div>
+  </main>
+</body>
+</html>

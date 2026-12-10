@@ -74,7 +74,8 @@
           · ведёт <b>{{ d.owner_login }}</b> · услуга <span class="ref">№{{ d.case_id }}</span>
         {% endif %}
           {# номер договора уже в d.title — второй раз не повторяем #}
-          {% if not case.signed_at %} · <b>договор не зафиксирован</b>{% endif %}</div>
+          {% if not case.signed_at %} · <b>договор не зафиксирован</b>{% endif %}
+          {% if contract_print_on %} · <a class="cs-print" href="/admin/case/{{ case.id }}/contract/print">Договор для печати</a>{% endif %}</div>
       </div>
     </div>
 

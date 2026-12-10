@@ -263,6 +263,13 @@ services:
       # Подборка туров карточками + публичный адрес для ссылки «Подробнее здесь».
       TOURS_CARDS_ENABLED: ${TOURS_CARDS_ENABLED:-false}
       SERVICE_CASES_ENABLED: ${SERVICE_CASES_ENABLED:-false}
+      CONTRACT_PRINT_ENABLED: ${CONTRACT_PRINT_ENABLED:-false}
+      CONTRACT_COMPANY_NAME: ${CONTRACT_COMPANY_NAME:-}
+      CONTRACT_COMPANY_INN: ${CONTRACT_COMPANY_INN:-}
+      CONTRACT_COMPANY_ADDRESS: ${CONTRACT_COMPANY_ADDRESS:-}
+      CONTRACT_COMPANY_BANK: ${CONTRACT_COMPANY_BANK:-}
+      CONTRACT_COMPANY_ACCOUNT: ${CONTRACT_COMPANY_ACCOUNT:-}
+      CONTRACT_COMPANY_DIRECTOR: ${CONTRACT_COMPANY_DIRECTOR:-}
       # Инбокс страницей вместо всей базы (1.95 МБ каждые 10 с → 0.11 МБ). Default OFF.
       ADMIN_INBOX_LIMIT_ENABLED: ${ADMIN_INBOX_LIMIT_ENABLED:-false}
       # Новый вид панели (палитра, шрифты, тёмная тема). Default OFF.

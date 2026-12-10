@@ -374,6 +374,7 @@ async def _case_context(request: Request, case_id: int, manager: dict, *,
             "notice": notice,
             "kg_entry_on": await _kg_entry_link_allowed(actor, direction),
             "preliminary_case": preliminary,
+            "contract_print_on": await ar._media_flag("contract_print_enabled"),
         }
 
 

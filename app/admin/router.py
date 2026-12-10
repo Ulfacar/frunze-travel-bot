@@ -1958,6 +1958,14 @@ FEATURE_FLAGS = {
         "default": lambda: settings.admin_workday_enabled,
         "note": lambda: _workday_note(),
     },
+    "contract_print_enabled": {
+        "title": "Договор по услуге для печати",
+        "desc": ("Показывает сотруднику печатную форму договора для подписи клиентом на бумаге. "
+                 "Доступ совпадает с просмотром карточки услуги. Печать не присваивает номер "
+                 "и не фиксирует подписание. OFF: страницы и ссылки нет."),
+        "default": lambda: settings.contract_print_enabled,
+        "note": lambda: "Реквизиты Исполнителя задаются в CONTRACT_COMPANY_*; пустые поля отмечены в договоре.",
+    },
     "service_cases_enabled": {
         "title": "Запись в реестр услуг",
         "desc": ("Разрешает ДЕЙСТВИЯ над услугами: двигать этапы, вносить оплаты, "

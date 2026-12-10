@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select, text
 
 import app.admin.router as ar
-from app.admin.workday import _require_workday, _write_on
+from app.admin.workday import _as_utc, _case_or_404, _require_workday, _write_on
 from app.core import live_authz
 from app.domain import live_assign
 from app.domain.models import ContactIdentity, DomainError, Product, WorkflowVersion
@@ -33,6 +33,71 @@ log = logging.getLogger("admin.contracts")
 BISHKEK = ZoneInfo("Asia/Bishkek")
 FIELDS = ("product_id", "reference", "signed_at", "amount", "currency",
           "amount_unknown_reason", "confirmed", "idempotency_key", "key_signature")
+
+
+async def _print_customer(session, case, product, manager):
+    """Contact — якорь идентичности; имя хранится в анкете переписки, не в Contact.
+
+    Читаем только идентичности этого контакта и видимые переписки его направления.
+    Отсутствие имени/телефона оставляет в договоре место для ручного заполнения.
+    """
+    from app.admin.clients import _convs_by_phone
+
+    identities = (await session.execute(select(
+        ContactIdentity.identity_type, ContactIdentity.normalized_value).where(
+        ContactIdentity.contact_id == case.contact_id,
+        ContactIdentity.identity_type.in_(("phone", "telegram")),
+        ContactIdentity.provider_scope == "").order_by(ContactIdentity.id))).all()
+    phone = next((value for kind, value in identities if kind == "phone"), "")
+    for kind, value in identities:
+        # Поиск по номеру находит также Telegram channel key. Тип
+        # обязательно сверяем: совпадение цифр Telegram ID и телефона не связь.
+        for conv in await _convs_by_phone(value):
+            direction = (conv.funnel if conv.funnel in ("tours", "visa", "tickets")
+                         else ar._authz_direction(conv))
+            if direction == product.direction and ar._can_view_conversation(conv, manager):
+                try:
+                    if _identity(conv) != (kind, value):
+                        continue
+                except DomainError:
+                    continue
+                name = (conv.qualification or {}).get("name")
+                if isinstance(name, str) and name.strip():
+                    return name.strip(), value if kind == "phone" else phone
+    return "", phone
+
+
+@ar.router.get("/case/{case_id}/contract/print", response_class=HTMLResponse)
+async def contract_print(case_id: int, request: Request,
+                         manager: dict = Depends(ar.require_admin)):
+    _require_workday(request)
+    if not await ar._media_flag("contract_print_enabled"):
+        raise HTTPException(404)
+    # Это ПРОСМОТР: team-view и владелец проверяются ровно как у case_page.
+    actor = await live_authz.actor_for_request(manager)
+    try:
+        async with ar._domain_sessionmaker()() as session:
+            case, product = await _case_or_404(session, case_id, actor)
+            customer_name, customer_phone = await _print_customer(session, case, product, manager)
+        signed_at = _as_utc(case.signed_at)
+        company = [(label, getattr(ar.settings, "contract_company_" + key).strip()) for key, label in (
+            ("name", "Наименование"), ("inn", "ИНН"), ("address", "Адрес"),
+            ("bank", "Банк"), ("account", "Расчётный счёт"), ("director", "Директор"))]
+        return ar.templates.TemplateResponse(request, "contract_print.html", {
+            "manager": manager, "case": case, "product": product, "company": company,
+            "customer_name": customer_name, "customer_phone": customer_phone,
+            "reference": (case.contract_reference or "").strip(),
+            "signed_date": signed_at.astimezone(BISHKEK).strftime("%d.%m.%Y") if signed_at else "",
+            # Decimal.__format__, без преобразования в float или старого sale_amount.
+            "amount": format(case.agreed_amount, "f") if case.agreed_amount is not None else None,
+        }, headers={"Cache-Control": "no-store"})
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — не выдаём неполный договор при сбое чтения
+        # Тип ошибки в лог — иначе сбой печати не отличить от «реестр пуст»; данных клиента нет.
+        log.error("contract print: registry unavailable: %s", type(exc).__name__)
+        return HTMLResponse("Не удалось загрузить договор. Реестр временно недоступен. Попробуйте ещё раз.",
+                            status_code=503, headers={"Cache-Control": "no-store"})
 
 
 def _csrf(request: Request) -> str:

@@ -758,6 +758,14 @@ class Settings(BaseSettings):
 
     # Реестр услуг подключается отдельно: создание схемы не включает новый рабочий процесс.
     service_cases_enabled: bool = False
+    # Печатный договор для подписи на бумаге; GET не записывает договор/номер.
+    contract_print_enabled: bool = False
+    contract_company_name: str = ""
+    contract_company_inn: str = ""
+    contract_company_address: str = ""
+    contract_company_bank: str = ""
+    contract_company_account: str = ""
+    contract_company_director: str = ""
     # Visa round-robin ELIGIBILITY: explicit roster of visa-team manager logins (each
     # has its own Bitrix account). Temporary AVAILABILITY is a SEPARATE axis, toggled
     # per manager via app_flags key `manager_off:<login>`. The team is defined here —
