@@ -28,8 +28,9 @@ remote() { ssh -o BatchMode=yes "$HOST" "$ROOT/bin/runner.sh" "$@"; }
 
 install_runner() {
   ssh -o BatchMode=yes "$HOST" "mkdir -p $ROOT/bin $ROOT/runs"
-  scp -q "$here/runner.sh" "$HOST:$ROOT/bin/runner.sh.new"
-  ssh -o BatchMode=yes "$HOST" "sed -i 's/\r\$//' $ROOT/bin/runner.sh.new && chmod 755 $ROOT/bin/runner.sh.new && mv $ROOT/bin/runner.sh.new $ROOT/bin/runner.sh"
+  local tmp="$ROOT/bin/runner.sh.$$.$RANDOM"
+  scp -q "$here/runner.sh" "$HOST:$tmp"
+  ssh -o BatchMode=yes "$HOST" "sed -i 's/\r\$//' $tmp && chmod 755 $tmp && mv -f $tmp $ROOT/bin/runner.sh"
 }
 
 ship() {
@@ -40,10 +41,9 @@ ship() {
     "mkdir -p $tmp && tar -x -C $tmp && { mv -T $tmp $ROOT/t-$sha 2>/dev/null || rm -rf $tmp; }"
 }
 
-install_runner
 case "$mode" in
-  full|pg|ui) ship; remote start "$mode" "$sha" ;;
-  all) ship; for m in full pg ui; do remote start "$m" "$sha"; done ;;
+  full|pg|ui) install_runner; ship; remote start "$mode" "$sha" ;;
+  all) install_runner; ship; for m in full pg ui; do remote start "$m" "$sha"; done ;;
   status) remote status "$sha" ;;
   clean) remote clean "$sha" ;;
   *) sed -n 2,16p "$0"; exit 64 ;;

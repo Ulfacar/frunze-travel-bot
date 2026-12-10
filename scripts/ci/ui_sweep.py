@@ -96,6 +96,15 @@ def guard(ctx, base):
     return blocked
 
 
+def shape(path_query):
+    """Форма маршрута: сегменты с цифрами — {id}, у запроса только имена ключей.
+    80 карточек /admin/conversation/<id> — один экран, открываем его один раз."""
+    u = urlparse(path_query)
+    segs = ["{id}" if re.search(r"\d", seg) else seg for seg in u.path.split("/")]
+    keys = sorted({kv.split("=", 1)[0] for kv in u.query.split("&") if kv})
+    return "/".join(segs) + ("?" + "&".join(keys) if keys else "")
+
+
 def in_admin(path):
     return path == "/admin" or path.startswith("/admin/")
 
@@ -111,7 +120,7 @@ def login(page, base, user):
 
 def crawl(page, base, limit):
     host = urlparse(base).netloc
-    queue, seen, problems = ["/admin"], set(), []
+    queue, seen, problems, shapes = ["/admin"], set(), [], {shape("/admin")}
     while queue and len(seen) < limit:
         path = queue.pop(0)
         if path in seen:
@@ -131,7 +140,8 @@ def crawl(page, base, limit):
             if u.netloc != host or not in_admin(u.path) or SKIP.search(url):
                 continue
             p = u.path + (("?" + u.query) if u.query else "")
-            if p not in seen and p not in queue:
+            if shape(p) not in shapes:
+                shapes.add(shape(p))
                 queue.append(p)
     return sorted(seen), problems, queue
 
@@ -158,7 +168,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch()
             for user in USERS:
-                ctx = browser.new_context(viewport=MODES[0][1])
+                ctx = browser.new_context(viewport=MODES[0][1], service_workers="block")
                 blocked = guard(ctx, args.base)
                 page = ctx.new_page()
                 if not login(page, args.base, user):
@@ -167,9 +177,9 @@ def main():
                     continue
                 paths, problems, left = crawl(page, args.base, args.limit)
                 for pr in problems:
-                    add("warn", user, "-", "-", "crawl", "crawl", pr)
+                    add("error", user, "-", "-", "crawl", "crawl", pr)
                 if left:
-                    add("warn", user, "-", "-", "crawl", "coverage",
+                    add("error", user, "-", "-", "crawl", "coverage",
                         f"лимит {args.limit}: не открыто {len(left)} ссылок, напр. {left[:3]}")
                 if len(paths) < 3:
                     add("error", user, "-", "-", "crawl", "coverage", f"найдено всего {len(paths)} страниц")
@@ -179,7 +189,7 @@ def main():
                 for mode, viewport in MODES:
                     for theme in THEMES:
                         ctx = browser.new_context(viewport=viewport, is_mobile=(mode == "mobile"),
-                                                  color_scheme=theme)
+                                                  color_scheme=theme, service_workers="block")
                         blocked = guard(ctx, args.base)
                         ctx.add_init_script(f"localStorage.setItem('frunze-theme','{theme}')")
                         page = ctx.new_page()
@@ -231,7 +241,7 @@ def main():
                                     page.screenshot(path=str(out / "shots" / f"{user}-{mode}-{theme}-{name}.png"),
                                                     full_page=True)
                             except Exception as exc:
-                                add("warn", user, mode, theme, path, "probe", type(exc).__name__)
+                                add("error", user, mode, theme, path, "probe", type(exc).__name__)
                         for b in blocked:
                             add("warn", user, mode, theme, "-", "blocked-write", b)
                         ctx.close()
