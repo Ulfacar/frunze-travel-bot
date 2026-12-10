@@ -59,18 +59,17 @@ _PRICE = re.compile(
 _VISA = re.compile(r"виз|visa", re.IGNORECASE)
 # Темы, по которым подтверждённых сумм нет: штрафы и просрочка, работа и Единое
 # разрешение, учёба, транзит, продление, регистрация, вид на жительство, наши услуги;
-# сроки и кратность вне таблицы (полгода, год, «многократная»); вопрос за другого
-# человека (ребёнок, супруг — льготы и отдельные ставки нам не подтверждали).
+# сроки вне таблицы (полгода, год); вопрос за другого человека (ребёнок, супруг — льготы
+# и отдельные ставки нам не подтверждали). Кратность и «ваши услуги» с 09.12 в таблице:
+# цена уже с нашим оформлением, туристическая однократная, деловая многократная.
 _OUT_OF_SCOPE = re.compile(
     r"штраф|просроч|нарушен|депорт|выдвор|разрешени|работ|рабоч|трудо|уч[её]б|студен|"
     r"транзит|продл|регистрац|вид\s+на\s+жительств|резидент|семь|семей|реб[её]н|дет[еяьс]|"
-    r"\bжен[аеуыо]|\bмуж|супруг|услуг|сопровожден|помощ|комисси|"
-    r"\bгод|полгод|\b(?:[4-9]|1[0-2])\s*(?:-?х?\s*)?мес|шест\w*\s+мес|многократ|"
-    r"однократ|мульти|"
+    r"\bжен[аеуыо]|\bмуж|супруг|"
+    r"\bгод|полгод|\b(?:[4-9]|1[0-2])\s*(?:-?х?\s*)?мес|шест\w*\s+мес|"
     r"fine|penalt|overstay|permit|work|employ|stud(?:y|ent)|transit|exten|registr|"
     r"residen|family|child|kid|\bson\b|daughter|wife|husband|spouse|"
-    r"your\s+(?:service|fee|price|cost|help|commission)|agency|commission|"
-    r"year|annual|\b(?:[4-9]|1[0-2])\s*months?|\bsix\s+months?|multi|single",
+    r"year|annual|\b(?:[4-9]|1[0-2])\s*months?|\bsix\s+months?",
     re.IGNORECASE)
 # Другая страна назначения. Режим въездной ветки липкий, и английское «how much is a
 # visa to Turkey» детектор направления оставляет в ней: без этого списка клиент,
@@ -124,28 +123,45 @@ UZ_REPLY_EN = (
 # быть страна назначения, такой вопрос уходит обычным путём (см. _OTHER_COUNTRY).
 _UZ_CITIZEN = re.compile(
     r"(?:\bя|\bмы)\s+из\s+узбекистан|граждан\w*\s+узбекистан|паспорт\w*\s+узбек|"
+    r"узбекск\w*\s+(?:паспорт|граждан)|"
     r"\bузбек(?:и|ам|ов|у|а)?\b|"
     r"uzbek(?:istan)?\s+(?:citizen|passport|national)|citizens?\s+of\s+uzbekistan|"
     r"(?:\bi\s+am|\bi'm|\bwe\s+are)\s+(?:from\s+uzbekistan|uzbek\b)",
     re.IGNORECASE)
+# Узбекистан как СТРАНА НАЗНАЧЕНИЯ — не наш случай (ревью Codex 11.12).
+_UZ_DEST = re.compile(r"(?:\bв|\bна)\s+узбекистан|\b(?:to|into)\s+uzbekistan", re.IGNORECASE)
+# Отрицание гражданства: «я не гражданин Узбекистана», «I am not from Uzbekistan».
+_NEGATION = re.compile(
+    r"\bне\s+(?:являюсь\s+)?(?:граждан|из\b|узбек)|\bnot\s+(?:an?\s+)?(?:uzbek|from|citizen)",
+    re.IGNORECASE)
+# Вопрос про чужое гражданство/паспорт («а для гражданина Индии?») — при сохранённом
+# в анкете UZB это сомнение, а не повод назвать узбекскую цену.
+_OTHER_CITIZEN = re.compile(r"граждан|паспорт|citizen|passport", re.IGNORECASE)
 
 
-def entry_fee_reply(text: str) -> str | None:
+def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | None:
     """Ответ о цене визы или None, если это не вопрос о цене визы в рамках таблицы.
 
+    `citizenship_iso3` — гражданство, уже записанное в анкете въезда (`kg_entry`).
     None при любом сомнении: тогда ход идёт обычным путём, где бот сумм не называет и
     передаёт вопрос специалисту.
     """
     body = text or ""
     if not _PRICE.search(body) or not _VISA.search(body):
         return None
-    if _OUT_OF_SCOPE.search(body):
+    if _OUT_OF_SCOPE.search(body) or _UZ_DEST.search(body):
         return None
     english = looks_english(body)
-    if _UZ_CITIZEN.search(body):
+    uz_in_text = bool(_UZ_CITIZEN.search(body))
+    if uz_in_text and _NEGATION.search(body):
+        return None
+    stored_uz = (citizenship_iso3 or "").strip().upper() == "UZB"
+    if stored_uz and not uz_in_text and _OTHER_CITIZEN.search(body):
+        return None
+    if uz_in_text or stored_uz:
         # Узбекистан как гражданство — своя цена; любая ДРУГАЯ страна рядом — сомнение.
         rest = _UZ_CITIZEN.sub(" ", body)
-        rest = re.sub(r"узбекистан\w*|uzbekistan", " ", rest, flags=re.IGNORECASE)
+        rest = re.sub(r"узбек\w*|uzbek\w*", " ", rest, flags=re.IGNORECASE)
         if _OTHER_COUNTRY.search(rest):
             return None
         return UZ_REPLY_EN if english else UZ_REPLY_RU

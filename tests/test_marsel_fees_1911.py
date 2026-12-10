@@ -168,25 +168,20 @@ def test_price_of_a_visa_is_answered_in_english(line):
     "какой штраф за просрочку визы, сколько стоит",
     "сколько стоит продление визы",
     "сколько стоит транзитная виза",
-    "Сколько будет стоить виза и ваши услуги?",         # цену услуг не знаем
     "how much is the fine for overstaying my visa",
     "how much is a work visa",
     "how much is a visa extension",
-    "what is your agency fee for the visa",
     # Находки ревью 19.11: липкий въездной режим и вопрос про ДРУГУЮ страну.
     "how much is visa to Turkey",
     "price of visa to Dubai",
     "how much is a US visa",
     "сколько стоит виза в Турцию",
-    # Срок и кратность вне таблицы, вопрос за другого человека, наши услуги.
+    # Срок вне таблицы, вопрос за другого человека.
     "сколько стоит годовая виза",
     "сколько стоит виза на 6 месяцев",
-    "сколько стоит многократная виза",
     "сколько стоит виза за ребёнка",
     "how much is a visa for my wife",
     "how much is a multiple entry visa for 6 months",
-    "сколько стоит эл виза для индусов, и сколько стоит ваша помощь",
-    "what is the price of kyrgyz visa and your commission",
     # Кыргызский и опечатки не распознаём — ход идёт обычным путём, без сумм.
     "виза канча турат?",
     "визанын баасы канча",
@@ -450,3 +445,46 @@ def test_orchestrator_quotes_600_only_with_the_flag(monkeypatch):
 def test_both_flags_default_off():
     assert app.config.settings.kg_entry_fees_reply_enabled is False
     assert app.config.settings.visa_usa_business_price_enabled is False
+
+
+# --- Находки ревью Codex 11.12 -------------------------------------------------
+
+@pytest.mark.parametrize("line", [
+    "Сколько будет стоить виза и ваши услуги?",
+    "сколько стоит многократная виза",
+    "Сколько стоит деловая многократная виза на 2 месяца?",
+])
+def test_confirmed_since_0912_services_and_entry_count_are_answered(line):
+    """09.12 цена уже с нашим оформлением, кратность названа — это больше не сомнение."""
+    assert entry_fee_reply(line) == REPLY_RU
+
+
+def test_uzbek_passport_in_reverse_word_order():
+    assert entry_fee_reply("У меня узбекский паспорт, сколько стоит виза в Кыргызстан?") \
+        == UZ_REPLY_RU
+
+
+@pytest.mark.parametrize("line", [
+    "Я не гражданин Узбекистана, сколько стоит виза?",
+    "Я узбек, сколько стоит виза в Узбекистан?",
+])
+def test_negation_and_uzbekistan_as_destination_name_no_sum(line):
+    assert entry_fee_reply(line) is None
+
+
+def test_citizenship_stored_in_the_dialogue_gives_the_uzbek_price():
+    assert entry_fee_reply("Сколько стоит виза?", "UZB") == UZ_REPLY_RU
+    assert entry_fee_reply("Сколько стоит виза?", "IND") == REPLY_RU
+
+
+def test_stored_uzbek_asking_about_another_citizenship_is_doubt():
+    assert entry_fee_reply("а для гражданина Индии сколько стоит виза?", "UZB") is None
+
+
+def test_entry_turn_passes_the_stored_citizenship(monkeypatch):
+    """Настоящий путь: гражданство из анкеты доходит до таблицы."""
+    monkeypatch.setattr(app.config.settings, "kg_entry_fees_reply_enabled", True)
+    _fake_model(monkeypatch, "не должен вызываться")
+    state = _entry_state()
+    state.qualification["kg_entry"]["citizenship_iso3"] = "UZB"
+    assert asyncio.run(runner.run_kg_entry_turn(state, "Сколько стоит виза?")) == UZ_REPLY_RU

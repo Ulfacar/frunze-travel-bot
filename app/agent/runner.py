@@ -1123,7 +1123,7 @@ async def run_kg_entry_turn(state: DialogState, user_text: str) -> str | None:
             "kg_entry_fees_reply_enabled", state.bot_id,
             settings.kg_entry_fees_reply_enabled):
         from app.knowledge.entry_fees import entry_fee_reply
-        fee_reply = entry_fee_reply(user_text)
+        fee_reply = entry_fee_reply(user_text, kg_turn.get("citizenship_iso3"))
         if fee_reply:
             state.history.append({"role": "user", "content": user_text})
             state.history.append({"role": "assistant", "content": fee_reply})
