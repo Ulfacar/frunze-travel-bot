@@ -118,24 +118,19 @@ UZ_REPLY_EN = (
     "We do not arrange work visas for citizens of Uzbekistan. " + _DISCLAIMER_EN
 )
 
-# Гражданин Узбекистана (не страна назначения): «я из Узбекистана», «гражданин
-# Узбекистана», «узбек/узбеки/узбекам», «uzbek citizen». Голое «Узбекистан» — это может
-# быть страна назначения, такой вопрос уходит обычным путём (см. _OTHER_COUNTRY).
-_UZ_CITIZEN = re.compile(
-    r"(?:\bя|\bмы)\s+из\s+узбекистан|граждан\w*\s+узбекистан|паспорт\w*\s+узбек|"
-    r"узбекск\w*\s+(?:паспорт|граждан)|"
-    r"\bузбек(?:и|ам|ов|у|а)?\b|"
-    r"uzbek(?:istan)?\s+(?:citizen|passport|national)|citizens?\s+of\s+uzbekistan|"
-    r"(?:\bi\s+am|\bi'm|\bwe\s+are)\s+(?:from\s+uzbekistan|uzbek\b)",
-    re.IGNORECASE)
-# Узбекская цена — только в ОДНОЗНАЧНОМ случае; любое сомнение → None (специалист).
-# После двух кругов ревью (11.12) отказ от точечных исключений в пользу грубых стоп-слов:
-# ошибиться «в сторону специалиста» безопасно, назвать 5500 сом не тому — нет.
-_UZ_DOUBT = re.compile(
-    r"\bне\b|\bнет\b|\bни\b|\bnot\b|\bno\b|n't|"           # любое отрицание
-    r"\bдля\b|\bза\s+\w+|\bfor\b|"                           # вопрос за кого-то
-    r"(?:\bв|\bна)\s+узбекистан|\b(?:to|into)\s+uzbekistan|"     # страна назначения
-    r"uzbekistan\s+visa|виз\w*\s+(?:в\s+)?узбекистан",
+# Узбекская цена называется ТОЛЬКО когда гражданство UZB уже записано в анкете движком
+# въезда и сообщение целиком — голый вопрос о цене визы («сколько стоит виза?»). Три круга
+# ревью 11.12 показали: гражданство из свободного текста регулярками надёжно не узнать
+# (отрицания, «для индийца», страна назначения, типографские апострофы). Поэтому текст про
+# узбеков суммы не получает вовсе — ход идёт обычным путём, специалист назовёт цену.
+_BARE_PRICE_QUESTION = re.compile(
+    r"\s*(?:а\s+|и\s+|так\s+)?"
+    r"(?:сколько\s+(?:сейчас\s+)?(?:стоит|будет\s+стоить|стоят)|какая\s+цена|какая\s+стоимость|"
+    r"цена|стоимость|почём|почем)\s+"
+    r"(?:(?:э(?:л|лектронн)\w*|бизнес|делов\w*)\s*-?\s*)?виз[аыу]"
+    r"(?:\s+(?:в|на\s+въезд\s+в)\s+(?:кыргызстан|киргизию|кр\b))?\s*\??\s*"
+    r"|\s*how\s+much\s+is\s+(?:the|a)\s+(?:e-?|business\s+)?visa"
+    r"(?:\s+to\s+kyrgyzstan)?\s*\??\s*",
     re.IGNORECASE)
 
 
@@ -150,18 +145,11 @@ def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | Non
     if not _PRICE.search(body) or not _VISA.search(body) or _OUT_OF_SCOPE.search(body):
         return None
     english = looks_english(body)
-    stored_uz = (citizenship_iso3 or "").strip().upper() == "UZB"
-    mentions_uz = re.search(r"узбек|uzbek", body, re.IGNORECASE) is not None
-    if stored_uz or mentions_uz:
-        # Узбекский путь: 5500 сом только без единого признака сомнения.
-        if _UZ_DOUBT.search(body):
-            return None
-        if mentions_uz and not _UZ_CITIZEN.search(body):
-            return None
-        rest = re.sub(r"узбек\w*|uzbek\w*", " ", body, flags=re.IGNORECASE)
-        if _OTHER_COUNTRY.search(rest):
-            return None
-        return UZ_REPLY_EN if english else UZ_REPLY_RU
-    if _OTHER_COUNTRY.search(body):
+    if (citizenship_iso3 or "").strip().upper() == "UZB":
+        # Гражданин УЗ по анкете: только голый вопрос о цене, иначе — специалист.
+        if _BARE_PRICE_QUESTION.fullmatch(body):
+            return UZ_REPLY_EN if english else UZ_REPLY_RU
+        return None
+    if re.search(r"узбек|uzbek", body, re.IGNORECASE) or _OTHER_COUNTRY.search(body):
         return None
     return REPLY_EN if english else REPLY_RU

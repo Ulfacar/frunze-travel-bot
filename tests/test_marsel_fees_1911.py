@@ -103,29 +103,38 @@ def test_reply_carries_no_guarantee_and_no_refund(reply):
 
 
 @pytest.mark.parametrize("line", [
-    "я из Узбекистана, сколько стоит виза?",
-    "Гражданин Узбекистана, какая цена визы",
-    "У меня узбекский паспорт, сколько стоит виза в Кыргызстан?",
+    "Сколько стоит виза?",
+    "А сколько стоит виза?",
+    "сколько стоит бизнес-виза?",
+    "Сколько стоит виза в Кыргызстан?",
 ])
-def test_uzbek_citizen_gets_5500_som(line):
-    reply = entry_fee_reply(line)
+def test_uzbek_by_dialogue_record_gets_5500_som(line):
+    """Гражданство УЗ записано в анкете движком въезда + голый вопрос о цене (решение 11.12)."""
+    reply = entry_fee_reply(line, "UZB")
     assert reply == UZ_REPLY_RU
     assert "5500 сом" in reply and "90 дней" in reply and "$" not in reply
 
 
-def test_uzbek_citizen_in_english():
-    assert entry_fee_reply("how much is the visa, I am from Uzbekistan") == UZ_REPLY_EN
+def test_uzbek_by_dialogue_record_in_english():
+    assert entry_fee_reply("how much is the visa?", "UZB") == UZ_REPLY_EN
 
 
-@pytest.mark.parametrize("line", [
-    "сколько стоит виза в Узбекистан",             # Узбекистан — страна назначения
-    "сколько стоит виза для узбеков",              # «для …» — грубое стоп-слово, специалист
-    "сколько стоит рабочая виза для узбеков",      # рабочая — вне таблицы
-    "я узбек, сколько стоит виза в Турцию",        # другая страна
-    "how much is a visa to Uzbekistan",
+@pytest.mark.parametrize("line,stored", [
+    # Гражданство только в тексте — суммы нет, ход идёт обычным путём.
+    ("я из Узбекистана, сколько стоит виза?", None),
+    ("Гражданин Узбекистана, какая цена визы", None),
+    ("how much is the visa, I am from Uzbekistan", None),
+    ("сколько стоит виза в Узбекистан", None),
+    ("сколько стоит виза для узбеков", None),
+    ("сколько стоит рабочая виза для узбеков", None),
+    ("я узбек, сколько стоит виза в Турцию", None),
+    ("how much is a visa to Uzbekistan", None),
+    # При записанном UZB — всё, что не голый вопрос о цене.
+    ("Сколько стоит виза для мамы?", "UZB"),
+    ("сколько стоит виза в Узбекистан", "UZB"),
 ])
-def test_uzbekistan_doubt_goes_to_the_normal_path(line):
-    assert entry_fee_reply(line) is None
+def test_uzbek_doubt_goes_to_the_normal_path(line, stored):
+    assert entry_fee_reply(line, stored) is None
 
 
 def test_reply_does_not_tell_a_visa_free_citizen_to_pay():
@@ -468,8 +477,7 @@ def test_negation_and_uzbekistan_as_destination_name_no_sum(line):
     assert entry_fee_reply(line) is None
 
 
-def test_citizenship_stored_in_the_dialogue_gives_the_uzbek_price():
-    assert entry_fee_reply("Сколько стоит виза?", "UZB") == UZ_REPLY_RU
+def test_other_stored_citizenship_gets_the_dollar_table():
     assert entry_fee_reply("Сколько стоит виза?", "IND") == REPLY_RU
 
 
@@ -491,7 +499,10 @@ def test_entry_turn_passes_the_stored_citizenship(monkeypatch):
     ("У меня нет узбекского паспорта, сколько стоит виза в Кыргызстан?", None),
     ("А для индийца сколько стоит виза в Кыргызстан?", "UZB"),
     ("How much is an Uzbekistan visa?", "UZB"),
+    ("А гражданину Индии сколько стоит виза?", "UZB"),
+    ("Я узбек, сколько стоит виза на въезд в Республику Узбекистан?", None),
+    ("I am Uzbek. How much is a visa? I don\u2019t have Uzbek citizenship.", None),
 ])
-def test_second_review_round_any_doubt_names_no_uzbek_price(line, stored):
-    """Ревью Codex 11.12, второй круг: любое сомнение — без суммы, вопрос специалисту."""
+def test_review_rounds_any_doubt_names_no_uzbek_price(line, stored):
+    """Ревью Codex 11.12, круги 2–3: любое сомнение — без суммы, вопрос специалисту."""
     assert entry_fee_reply(line, stored) is None
