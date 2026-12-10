@@ -58,7 +58,9 @@ job() {
   local mode=$1 sha=$2 dir=$ROOT/t-$2
   RUN=$3; OUT=$RUNS/$3
   trap finalize EXIT
-  exec 9>"$LOCK"; flock 9                     # одна тяжёлая работа за раз на весь сервер
+  # Одна тяжёлая работа за раз на весь сервер. Короткими попытками, а не одним
+  # блокирующим flock: bash обрабатывает trap только между командами.
+  exec 9>"$LOCK"; until flock -w 5 9; do :; done
   echo RUNNING > "$OUT/state"; date -u +%FT%TZ > "$OUT/started"
   [ -d "$dir" ] || { echo "нет кода $dir" > "$OUT/log.txt"; RC=3; return; }
   case $mode in
