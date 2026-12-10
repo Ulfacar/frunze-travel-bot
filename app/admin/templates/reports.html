@@ -122,6 +122,7 @@
     <div class="report-rows">
       <div class="report-row"><span class="k">сумма договоров</span><b>{{ amt(t.agreed) }}</b></div>
       <div class="report-row"><span class="k">получено</span><b>{{ amt(t.paid) }}</b></div>
+      {% if t.paid_no_amount %}<div class="report-row muted"><span class="k">из них по договорам без суммы</span><b>{{ amt(t.paid_no_amount) }}</b></div>{% endif %}
       <div class="report-row {% if t.debt > 0 %}danger{% endif %}"><span class="k">должны клиенты</span><b>{{ amt(t.debt) }}</b></div>
     </div>
   </div>
@@ -145,7 +146,7 @@
   <table class="debtors">
     <thead><tr><th>Договор</th><th>Клиент</th><th>Ведёт</th><th class="num">Сумма</th><th class="num">Оплачено</th><th class="num">Долг</th></tr></thead>
     <tbody>
-    {% for d in money.debtors %}
+    {% for d in money.debtors[:100] %}
     <tr>
       <td><a href="/admin/case/{{ d.case_id }}">№ {{ d.case_id }}</a>{% if d.signed_at %}<span class="muted"> · {{ d.signed_at.strftime('%d.%m.%Y') }}</span>{% endif %}</td>
       <td>{{ (d.phone | phone_h) if d.phone else '—' }}</td>
@@ -158,6 +159,7 @@
     </tbody>
   </table>
   </div>
+  {% if money.debtors|length > 100 %}<p class="report-empty">Показаны первые 100 (внутри валюты — крупные сверху), ещё {{ money.debtors|length - 100 }} — в карточках договоров.</p>{% endif %}
 </section>
 {% endif %}
 {% endif %}

@@ -23,11 +23,11 @@ VISA_MANAGER = Actor(manager_id="test_manager", allowed_directions=frozenset({"v
 
 
 def _case(i, *, product=1, owner="test_manager", amount="100.00", currency="USD",
-          signed_days_ago=1, signed=True):
+          signed_days_ago=1, signed=True, keep_currency=False):
     return {"id": i, "contact_id": i, "product_id": product, "workflow_version_id": 1,
             "owner_login": owner, "stage": "S1",
             "agreed_amount": Decimal(amount) if amount is not None else None,
-            "currency": currency if amount is not None else None,
+            "currency": currency if (amount is not None or keep_currency) else None,
             "amount_unknown_reason": None if amount is not None else "уточняется",
             "signed_at": (NOW - timedelta(days=signed_days_ago)) if signed else None,
             "revision": 1, "created_at": NOW, "updated_at": NOW}
@@ -139,6 +139,30 @@ def test_direction_filter():
 def test_debtors_sorted_by_largest_debt():
     r = load([_case(1, amount="100.00"), _case(2, amount="900.00"), _case(3, amount="500.00")])
     assert [d.case_id for d in r.debtors] == [2, 3, 1]
+
+
+# --- ревью Codex 11.12: три находки ------------------------------------------------
+
+def test_payment_on_unknown_amount_is_counted_but_debt_is_unknown():
+    r = load([_case(1, amount=None, keep_currency=True)], [_pay(1, 1, "50.00")])
+    usd = r.totals["USD"]
+    assert (usd.paid, usd.paid_no_amount, usd.agreed, usd.debt) == (
+        Decimal("50.00"), Decimal("50.00"), Decimal("0.00"), Decimal("0.00"))
+    assert r.amount_unknown == 1 and r.debtors == [] and r.with_payment == 1
+
+
+def test_future_signed_date_is_not_in_past_windows():
+    r = load([_case(1, signed_days_ago=-30)])
+    assert r.signed == {"день": 0, "неделя": 0, "месяц": 0} and r.signed_total == 1
+
+
+def test_large_sets_are_loaded_in_batches(monkeypatch):
+    import app.integrations.panel.report_money as rm
+    monkeypatch.setattr(rm, "BATCH", 2)
+    cases = [_case(i, amount="100.00") for i in range(1, 6)]
+    r = load(cases, [_pay(i, i, "40.00") for i in range(1, 6)])
+    assert r.totals["USD"].paid == Decimal("200.00") and len(r.debtors) == 5
+    assert {d.phone for d in r.debtors} == {f"99650049{i:04d}" for i in range(1, 6)}
 
 
 # --- страница отчётов --------------------------------------------------------------

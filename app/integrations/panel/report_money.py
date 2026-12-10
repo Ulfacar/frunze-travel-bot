@@ -33,12 +33,15 @@ from app.domain.service_money import CENT, balance_from_rows
 
 WINDOWS = (("день", 1), ("неделя", 7), ("месяц", 30))
 ZERO = Decimal("0.00")
+# asyncpg принимает не больше 32 767 параметров в запросе: IN(...) режем пачками.
+BATCH = 1000
 
 
 @dataclass
 class CurrencyTotals:
     agreed: Decimal = ZERO        # сумма подписанных договоров с известной суммой
     paid: Decimal = ZERO          # зачтённые оплаты минус фактические возвраты
+    paid_no_amount: Decimal = ZERO  # из них — по договорам, где сумма уточняется
     debt: Decimal = ZERO          # сумма положительных остатков
 
 
@@ -66,6 +69,12 @@ class MoneyReport:
     debtors: list[Debtor] = field(default_factory=list)
 
 
+def _chunks(values):
+    values = list(values)
+    for start in range(0, len(values), BATCH):
+        yield values[start:start + BATCH]
+
+
 def _aware(value):
     if not isinstance(value, datetime):
         return None
@@ -90,37 +99,49 @@ async def load_money_report(session, *, actor: Actor, direction: str | None,
 
     ids = [case.id for case, _ in cases]
     ledger: dict[int, list] = {i: [] for i in ids}
-    for row in (await session.execute(
-            select(ServicePayment).where(ServicePayment.case_id.in_(ids))
-            .order_by(ServicePayment.id))).scalars():
-        ledger[row.case_id].append(row)
+    for chunk in _chunks(ids):
+        for row in (await session.execute(
+                select(ServicePayment).where(ServicePayment.case_id.in_(chunk))
+                .order_by(ServicePayment.id))).scalars():
+            ledger[row.case_id].append(row)
+    for rows in ledger.values():
+        rows.sort(key=lambda row: row.id)
     phones: dict[int, str] = {}
-    contact_ids = {case.contact_id for case, _ in cases}
-    for contact_id, value in (await session.execute(
-            select(ContactIdentity.contact_id, ContactIdentity.normalized_value)
-            .where(ContactIdentity.contact_id.in_(contact_ids),
-                   ContactIdentity.identity_type == "phone")
-            .order_by(ContactIdentity.id))).all():
-        phones.setdefault(contact_id, value)
+    contact_ids = sorted({case.contact_id for case, _ in cases})
+    for chunk in _chunks(contact_ids):
+        for contact_id, value in (await session.execute(
+                select(ContactIdentity.contact_id, ContactIdentity.normalized_value)
+                .where(ContactIdentity.contact_id.in_(chunk),
+                       ContactIdentity.identity_type == "phone")
+                .order_by(ContactIdentity.id))).all():
+            phones.setdefault(contact_id, value)
 
     for case, case_direction in cases:
         report.signed_total += 1
         signed_at = _aware(case.signed_at)
         for label, days in WINDOWS:
-            if signed_at is not None and signed_at >= now - timedelta(days=days):
+            # Дата из будущего (ошибка ввода) в прошедшие окна не попадает.
+            if signed_at is not None and now - timedelta(days=days) <= signed_at <= now:
                 report.signed[label] += 1
         balance = balance_from_rows(case, ledger[case.id])
         if balance.paid > 0:  # аннулированная оплата сюда не попадает — считает balance
             report.with_payment += 1
         if balance.needs_attention:
             report.needs_attention += 1
-        if balance.agreed is None or not balance.currency:
+        if not balance.currency:
+            # Без валюты договора оплата не зачитывается (balance_from_rows) — её
+            # видно в «нужен человек», а здесь не к чему прибавить.
             report.amount_unknown += 1
             continue
         totals = report.totals.setdefault(balance.currency, CurrencyTotals())
         net_paid = (balance.paid - balance.refunded).quantize(CENT)
-        totals.agreed += balance.agreed
         totals.paid += net_paid
+        if balance.agreed is None:
+            # Сумма уточняется: полученные деньги считаем, долг — неизвестен, не ноль.
+            report.amount_unknown += 1
+            totals.paid_no_amount += net_paid
+            continue
+        totals.agreed += balance.agreed
         outstanding = balance.outstanding
         if outstanding is not None and outstanding > 0:
             totals.debt += outstanding
