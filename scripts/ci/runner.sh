@@ -34,9 +34,11 @@ finalize() {
   echo DONE > "$OUT/state"
   timeout -k 30 90 docker rm -f "ci-$RUN" >/dev/null 2>&1 || true
   # База — по заранее известному имени: ID мог не вернуться, а контейнер уже создан.
-  if docker ps -a --format '{{.Names}}' | grep -qx "ci-$RUN-db" \
-     && ! timeout -k 30 90 docker rm -f -v "ci-$RUN-db" >/dev/null 2>&1; then
-    echo "уборка: не удалён контейнер базы ci-$RUN-db" >> "$OUT/log.txt"
+  # «Нет такого контейнера» (full/ui) — норма; любая другая ошибка — в лог.
+  local msg
+  if ! msg=$(timeout -k 30 90 docker rm -f -v "ci-$RUN-db" 2>&1) \
+     && ! grep -q "No such container" <<<"$msg"; then
+    echo "уборка: не удалён контейнер базы ci-$RUN-db: ${msg:0:200}" >> "$OUT/log.txt"
   fi
 }
 # Прерывание — никогда не успех.
