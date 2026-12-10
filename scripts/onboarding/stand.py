@@ -92,18 +92,22 @@ PROD_ON = ["admin_new_look_enabled", "admin_chat_redesign_enabled", "admin_focus
            "pilot_reply_queue_enabled", "admin_inbox_limit_enabled", "panel_simple_mode_enabled",
            "board_columns_by_direction_enabled", "visa_touch_tasks_enabled",
            "panel_pilot_summary_enabled", "lost_reason_enabled", "visa_card_fields_enabled",
-           "panel_fresh_first_enabled", "panel_board_column_cap_enabled"]
-PROD_OFF = ["panel_reports_enabled", "auto_stage_on_manager_reply_enabled",
-            "manager_sees_direction_cases_enabled", "manager_can_take_colleague_dialog_enabled",
-            "reassign_moves_tasks_enabled", "admin_kg_entry_enabled", "kg_entry_enabled",
+           "panel_fresh_first_enabled", "panel_board_column_cap_enabled",
+           # Тумблеры Гриши — ВКЛ на проде с 28.11 (CLAUDE.md §8, обновление 30.11).
+           "panel_reports_enabled", "auto_stage_on_manager_reply_enabled",
+           "manager_sees_direction_cases_enabled", "manager_can_take_colleague_dialog_enabled",
+           "reassign_moves_tasks_enabled"]
+PROD_OFF = ["admin_kg_entry_enabled", "kg_entry_enabled",
             "kg_entry_manager_access_enabled", "auto_close_after_touches_enabled",
             "followup_enabled", "kg_entry_fees_reply_enabled", "visa_usa_business_price_enabled"]
-for f in PROD_ON:
-    assert hasattr(s, f), f
-    setattr(s, f, True)
+# Показ ещё не включённого на проде: STAND_ON="reports_money_enabled,contract_print_enabled".
+STAND_ON = [f.strip() for f in os.environ.get("STAND_ON", "").split(",") if f.strip()]
 for f in PROD_OFF:
     if hasattr(s, f):
         setattr(s, f, False)
+for f in PROD_ON + STAND_ON:
+    assert hasattr(s, f), f
+    setattr(s, f, True)
 
 # --- 3. Планировщик не запускаем, отправка «понарошку» ---------------------------------
 from app.core import scheduler
@@ -307,6 +311,49 @@ async def _extra_task():
 
 
 asyncio.run(_extra_task())
+
+
+async def _contracts():
+    """Три вымышленных договора с оплатами — для «Договоров», карточки дела и отчётов."""
+    from decimal import Decimal
+    import app.domain.service_cases as domain
+    from app.domain import service_money
+    from app.domain.permissions import Actor
+    from app.domain.service_authz import SYSTEM_ACTOR
+    from app.domain.services import ContactService
+    admin = Actor(manager_id="grisha-admin", is_full_admin=True)
+    async with crm_db._sessionmaker() as session:
+        products = {}
+        for code, name, direction in (("visa_usa", "Виза США", "visa"),
+                                      ("tour_turkey", "Тур Турция", "tours")):
+            product = await domain.create_product(session, code=code, name=name,
+                                                  direction=direction, by=SYSTEM_ACTOR)
+            await domain.publish_version(session, product.id, domain.TOUR_STAGES,
+                                         domain.TOUR_TRANSITIONS, "system", by=SYSTEM_ACTOR)
+            products[direction] = product.id
+        for n, (phone, direction, owner, amount, cur, days, paid) in enumerate((
+                ("996700000104", "visa", "medina", "250.00", "USD", 0, "100.00"),
+                ("996700000106", "visa", "medina", "250.00", "USD", 5, "250.00"),
+                ("996700000204", "tours", "daulet", "1480.00", "USD", 12, "592.00"))):
+            contact = await ContactService.find_or_create_by_identity(
+                session, "phone", phone, assume_e164=True)
+            case = await domain.sign_contract(
+                session, contact_id=contact.id, product_id=products[direction],
+                owner_login=owner, by=admin, reference=f"DEMO-{n + 1:03d}",
+                signed_at=NOW - timedelta(days=days), amount=Decimal(amount), currency=cur,
+                idempotency_key=f"stand-sign-{n}")
+            owner_actor = Actor(manager_id=owner, allowed_directions=frozenset({direction}))
+            await service_money.record_payment(session, case.id, amount=Decimal(paid),
+                                               currency=cur, by=owner_actor,
+                                               idempotency_key=f"stand-pay-{n}")
+        await session.commit()
+
+
+try:
+    asyncio.run(_contracts())
+    print("contracts seeded: 3")
+except Exception as exc:  # стенд — витрина: без договоров он всё равно полезен
+    print("contracts NOT seeded:", type(exc).__name__, exc)
 
 # --- 7. Сервер ----------------------------------------------------------------------------------
 import uvicorn  # noqa: E402
