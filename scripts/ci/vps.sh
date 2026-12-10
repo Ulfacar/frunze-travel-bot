@@ -38,7 +38,7 @@ case "$mode" in
     ship
     ssh -o BatchMode=yes "$HOST" "docker rm -f ci-full-$sha >/dev/null 2>&1 || true
       out=$dir/.ci-full.txt
-      nohup sh -c \"docker run --rm --name ci-full-$sha --network none --cpus $CPUS --memory $MEM \
+      nohup sh -c \"docker run --rm --no-healthcheck --name ci-full-$sha --network none --cpus $CPUS --memory $MEM \
         -v $dir:/app -w /app -e PYTHONDONTWRITEBYTECODE=1 --entrypoint nice $IMAGE -n 10 \
         python -m pytest tests -q -p no:cacheprovider -n 3 > \$out 2>&1; echo EXIT \\\$? >> \$out\" >/dev/null 2>&1 &
       echo запущен ci-full-$sha"
@@ -54,21 +54,22 @@ case "$mode" in
       for i in \$(seq 30); do docker exec ci-pgdb-$sha pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
       files=\$(grep -rl TEST_POSTGRES_DSN $dir/tests --include='*.py' | sed 's#$dir/##' | tr '\n' ' ')
       out=$dir/.ci-pg.txt
-      nohup sh -c \"docker run --rm --name ci-pg-$sha --network $net --cpus 2 --memory 2g \
+      nohup sh -c \"docker run --rm --no-healthcheck --name ci-pg-$sha --network container:ci-pgdb-$sha --cpus 2 --memory 2g \
         -v $dir:/app -w /app -e PYTHONDONTWRITEBYTECODE=1 \
-        -e TEST_POSTGRES_DSN=postgresql+asyncpg://postgres:ci@ci-pgdb-$sha:5432/ci \
+        -e TEST_POSTGRES_DSN=postgresql+asyncpg://postgres:ci@127.0.0.1:5432/ci \
         --entrypoint python $IMAGE -m pytest \$files -q -p no:cacheprovider -rs > \$out 2>&1; \
         echo EXIT \\\$? >> \$out; docker rm -f ci-pgdb-$sha >/dev/null 2>&1\" >/dev/null 2>&1 &
       echo запущен ci-pg-$sha: \$files"
     ;;
   ui)
+    # (pg: тесты делят сеть с контейнером базы — предохранитель conftest пускает только loopback.)
     # Стенд (SQLite, демо-данные, сеть закрыта) + обход всех экранов браузером.
     # Образ frunze-ci:ui собирается из scripts/ci/Dockerfile.ui (один раз, с сетью).
     ship
     ssh -o BatchMode=yes "$HOST" "docker rm -f ci-ui-$sha >/dev/null 2>&1 || true
       mkdir -p $ROOT/ui-$sha && chmod 777 $ROOT/ui-$sha
       out=$dir/.ci-ui.txt
-      nohup sh -c \"docker run --rm --name ci-ui-$sha --network none --cpus 2 --memory 2g --shm-size 512m \
+      nohup sh -c \"docker run --rm --no-healthcheck --name ci-ui-$sha --network none --cpus 2 --memory 2g --shm-size 512m \
         -v $dir:/app:ro -v $ROOT/ui-$sha:/out -w /app -e PYTHONDONTWRITEBYTECODE=1 \
         -e STAND_ON=reports_money_enabled,contract_print_enabled --entrypoint sh frunze-ci:ui -c \
         'python -u scripts/onboarding/stand.py > /out/stand.log 2>&1 & \
