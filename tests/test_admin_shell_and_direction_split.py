@@ -33,6 +33,10 @@ from app.integrations.panel.store import get_conversation_store
 
 TEMPLATES = Path(admin_router.__file__).parent / "templates"
 SHELL = "base.html"
+# Печатные документы (А4 на бумагу) — не страницы панели: им нужен свой лист без шапки,
+# меню и скриптов. Исключение только из «свой документ/extends»; токены и шрифты им
+# по-прежнему запрещены (тесты ниже на них не делают исключения).
+PRINT_DOCS = {"contract_print.html"}
 
 VISA_USER = "getvisa:996700111111"
 TOUR_USER = "frunze_tours:996700222222"
@@ -122,7 +126,8 @@ def _template_files():
 
 
 def _pages():
-    return [p for p in _template_files() if p.name != SHELL and not p.name.startswith("_")]
+    return [p for p in _template_files() if p.name != SHELL and p.name not in PRINT_DOCS
+            and not p.name.startswith("_")]
 
 
 # --- A. Каркас: одна оболочка на всю панель ---------------------------------
@@ -134,7 +139,7 @@ def test_shell_template_exists():
 def test_doctype_is_declared_only_in_the_shell():
     """10 самостоятельных <!doctype> — это и есть отсутствие каркаса."""
     offenders = [p.name for p in _template_files()
-                 if p.name != SHELL and "<!doctype" in p.read_text(encoding="utf-8").lower()]
+                 if p.name != SHELL and p.name not in PRINT_DOCS and "<!doctype" in p.read_text(encoding="utf-8").lower()]
     assert offenders == [], "страницы объявляют свой документ вместо extends: %s" % offenders
 
 
