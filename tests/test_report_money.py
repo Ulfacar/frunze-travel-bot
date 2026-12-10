@@ -151,6 +151,14 @@ def test_payment_on_unknown_amount_is_counted_but_debt_is_unknown():
     assert r.amount_unknown == 1 and r.debtors == [] and r.with_payment == 1
 
 
+def test_debtor_date_is_bishkek_like_the_case_card():
+    """Подписан 10.12 в 20:00 UTC = 11.12 02:00 по Бишкеку: в отчёте — 11.12."""
+    r = load([_case(1, signed_days_ago=0)])
+    r2 = load([dict(_case(1), signed_at=datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc))])
+    assert r2.debtors[0].signed_local.strftime("%d.%m.%Y") == "11.12.2026"
+    assert r.debtors[0].signed_local is not None
+
+
 def test_future_signed_date_is_not_in_past_windows():
     r = load([_case(1, signed_days_ago=-30)])
     assert r.signed == {"день": 0, "неделя": 0, "месяц": 0} and r.signed_total == 1

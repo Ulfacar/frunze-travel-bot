@@ -26,6 +26,7 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.domain.calendar_tasks import bishkek_now
 from app.domain.models import ContactIdentity, Product, ServiceCase, ServicePayment
 from app.domain.permissions import Actor
 from app.domain.service_authz import can_view_case
@@ -55,7 +56,7 @@ class Debtor:
     agreed: Decimal
     paid: Decimal
     outstanding: Decimal
-    signed_at: datetime | None
+    signed_local: datetime | None   # дата подписи по Бишкеку — как в карточке дела
 
 
 @dataclass
@@ -149,7 +150,8 @@ async def load_money_report(session, *, actor: Actor, direction: str | None,
                 case_id=case.id, phone=phones.get(case.contact_id, ""),
                 owner=case.owner_login or "", direction=case_direction or "",
                 currency=balance.currency, agreed=balance.agreed, paid=net_paid,
-                outstanding=outstanding, signed_at=signed_at))
+                outstanding=outstanding,
+                signed_local=bishkek_now(signed_at) if signed_at else None))
 
     report.debtors.sort(key=lambda d: (d.currency, -d.outstanding, d.case_id))
     return report

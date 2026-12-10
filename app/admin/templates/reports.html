@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Отчёты{% endblock %}
 {% block content %}
+<main class="rp-wrap">
 {#- Отчёты по списку Медины. Главное правило этой страницы: метрика без данных
     показывает ПРИЧИНУ, а не ноль. Ноль и «нечем мерить» выглядят одинаково, а
     значат противоположное — по нулю руководитель решит, что клиентов нет. #}
@@ -148,7 +149,7 @@
     <tbody>
     {% for d in money.debtors[:100] %}
     <tr>
-      <td><a href="/admin/case/{{ d.case_id }}">№ {{ d.case_id }}</a>{% if d.signed_at %}<span class="muted"> · {{ d.signed_at.strftime('%d.%m.%Y') }}</span>{% endif %}</td>
+      <td><a href="/admin/case/{{ d.case_id }}">№ {{ d.case_id }}</a>{% if d.signed_local %}<span class="muted"> · {{ d.signed_local.strftime('%d.%m.%Y') }}</span>{% endif %}</td>
       <td>{{ (d.phone | phone_h) if d.phone else '—' }}</td>
       <td>{{ d.owner | who if d.owner else '—' }}</td>
       <td class="num">{{ amt(d.agreed) }} {{ d.currency }}</td>
@@ -173,7 +174,10 @@
   </ul>
 </section>
 
+</main>
 <style>
+  .rp-wrap { max-width:1240px; margin:0 auto; padding:24px }
+  @media (max-width:760px) { .rp-wrap { padding:14px } }
   .page-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
   .period-switch { display:flex; gap:6px }
   .report-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:14px 0 }
