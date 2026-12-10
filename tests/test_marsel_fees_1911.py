@@ -506,3 +506,29 @@ def test_entry_turn_passes_the_stored_citizenship(monkeypatch):
 def test_review_rounds_any_doubt_names_no_uzbek_price(line, stored):
     """Ревью Codex 11.12, круги 2–3: любое сомнение — без суммы, вопрос специалисту."""
     assert entry_fee_reply(line, stored) is None
+
+
+# --- Ревью Codex 11.12, четвёртый круг -----------------------------------------
+
+@pytest.mark.parametrize("line", [
+    "Сколько стоит виза в Индию?",
+    "How much is a visa to Thailand?",
+    "сколько стоит виза в Египет?",
+])
+def test_question_about_another_destination_gets_no_kyrgyz_price(line):
+    assert entry_fee_reply(line) is None
+
+
+@pytest.mark.parametrize("raw", ["не UZB", "не Узбекистан", "not Uzbek", "без гражданства"])
+def test_negated_citizenship_is_not_stored_as_a_country(raw):
+    """Нормализатор срезал отрицание: «не UZB» записывалось как UZB → ложные 5500 сом."""
+    state = _entry_state()
+    asyncio.run(runner._kg_entry_exec_tool("kg_entry_facts", {"citizenship": raw}, state, None))
+    assert state.qualification["kg_entry"].get("citizenship_iso3") is None
+
+
+def test_plain_uzbek_citizenship_is_still_stored():
+    state = _entry_state()
+    asyncio.run(runner._kg_entry_exec_tool("kg_entry_facts", {"citizenship": "Узбекистан"},
+                                           state, None))
+    assert state.qualification["kg_entry"].get("citizenship_iso3") == "UZB"

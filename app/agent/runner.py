@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -1044,7 +1045,12 @@ async def _kg_entry_exec_tool(name: str, args: dict, state: DialogState, crm=Non
         if args.get("citizenship"):
             kg["citizenship"] = args["citizenship"]
             from app.knowledge.entry_regime import resolve_citizenship
-            iso = resolve_citizenship(str(args["citizenship"]))
+            raw_citizenship = str(args["citizenship"])
+            # «не UZB», «not Uzbek», «без гражданства»: нормализатор срезал бы отрицание и
+            # записал страну (ревью Codex 11.12) — такую запись кодом страны не считаем.
+            iso = (None if re.search(r"(?<![^\W\d_])(?:не|нет|без|not|no|non)(?![^\W\d_])",
+                                     raw_citizenship, re.IGNORECASE)
+                   else resolve_citizenship(raw_citizenship))
             if iso:
                 kg["citizenship_iso3"] = iso
             else:

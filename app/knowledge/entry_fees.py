@@ -134,6 +134,14 @@ _BARE_PRICE_QUESTION = re.compile(
     re.IGNORECASE)
 
 
+# Страна назначения в самом вопросе: «виза в Индию», «visa to Thailand». Любая, кроме
+# Кыргызстана, — не наш вопрос (список _OTHER_COUNTRY заведомо неполон, ревью 11.12).
+_DESTINATION = re.compile(
+    r"виз\w*\s+(?:в|во|на\s+въезд\s+в)\s+(?!кыргыз|киргиз|кр\b|бишкек)\w+|"
+    r"visa\s+(?:to|for\s+entry\s+to|into)\s+(?!kyrgyz|the\s+kyrgyz|bishkek)\w+",
+    re.IGNORECASE)
+
+
 def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | None:
     """Ответ о цене визы или None, если это не вопрос о цене визы в рамках таблицы.
 
@@ -142,7 +150,8 @@ def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | Non
     передаёт вопрос специалисту.
     """
     body = text or ""
-    if not _PRICE.search(body) or not _VISA.search(body) or _OUT_OF_SCOPE.search(body):
+    if (not _PRICE.search(body) or not _VISA.search(body) or _OUT_OF_SCOPE.search(body)
+            or _DESTINATION.search(body)):
         return None
     english = looks_english(body)
     if (citizenship_iso3 or "").strip().upper() == "UZB":
