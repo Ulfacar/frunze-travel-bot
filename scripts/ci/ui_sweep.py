@@ -38,10 +38,16 @@ CONTRAST_JS = r"""
   function rgb(s){const m=s.match(/[\d.]+/g); return m?m.map(Number):null}
   function lum(c){const a=c.slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});
     return .2126*a[0]+.7152*a[1]+.0722*a[2]}
-  function bg(el){while(el){const cs=getComputedStyle(el);
-    if(cs.backgroundImage&&cs.backgroundImage!=='none') return null;   // градиент/картинка — не мерим
+  function inside(r,a){const q=a.getBoundingClientRect();
+    return r.left>=q.left-1&&r.right<=q.right+1&&r.top>=q.top-1&&r.bottom<=q.bottom+1}
+  function bg(el){const r=el.getBoundingClientRect();
+    while(el){const cs=getComputedStyle(el);
+    // Фон считается, только если текст лежит внутри этого элемента: подпись,
+    // вынесенная за столбик графика (top:-18px), стоит на фоне страницы.
+    const hit=inside(r,el);
+    if(hit&&cs.backgroundImage&&cs.backgroundImage!=='none') return null;   // градиент — не мерим
     const c=rgb(cs.backgroundColor);
-    if(c&&(c.length<4||c[3]>0.5))return c; el=el.parentElement}
+    if(hit&&c&&(c.length<4||c[3]>0.5))return c; el=el.parentElement}
     return rgb(getComputedStyle(document.documentElement).backgroundColor)||[255,255,255]}
   const out=[]; const seen=new Set();
   for(const el of document.querySelectorAll('body *')){
@@ -163,7 +169,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8111")
     ap.add_argument("--out", default="ui-out")
-    ap.add_argument("--limit", type=int, default=60, help="страниц на пользователя")
+    ap.add_argument("--limit", type=int, default=150, help="страниц на пользователя")
     ap.add_argument("--shots", type=int, default=30, help="скриншотов на пользователя и режим")
     args = ap.parse_args()
     if args.limit < 1:
