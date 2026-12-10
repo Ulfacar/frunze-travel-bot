@@ -514,6 +514,7 @@ def test_review_rounds_any_doubt_names_no_uzbek_price(line, stored):
     "Сколько стоит виза в Индию?",
     "How much is a visa to Thailand?",
     "сколько стоит виза в Египет?",
+    "Сколько стоит виза для въезда в Индию?",
 ])
 def test_question_about_another_destination_gets_no_kyrgyz_price(line):
     assert entry_fee_reply(line) is None
@@ -532,3 +533,12 @@ def test_plain_uzbek_citizenship_is_still_stored():
     asyncio.run(runner._kg_entry_exec_tool("kg_entry_facts", {"citizenship": "Узбекистан"},
                                            state, None))
     assert state.qualification["kg_entry"].get("citizenship_iso3") == "UZB"
+
+
+@pytest.mark.parametrize("line", [
+    "Сколько стоит виза в Республику Кыргызстан?",
+    "How much is a visa to the Republic of Kyrgyzstan?",
+    "Сколько стоит виза для въезда в Кыргызстан?",
+])
+def test_kyrgyzstan_named_in_full_still_gets_the_table(line):
+    assert entry_fee_reply(line) in (REPLY_RU, REPLY_EN)

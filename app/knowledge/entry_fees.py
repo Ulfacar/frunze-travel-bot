@@ -137,8 +137,10 @@ _BARE_PRICE_QUESTION = re.compile(
 # Страна назначения в самом вопросе: «виза в Индию», «visa to Thailand». Любая, кроме
 # Кыргызстана, — не наш вопрос (список _OTHER_COUNTRY заведомо неполон, ревью 11.12).
 _DESTINATION = re.compile(
-    r"виз\w*\s+(?:в|во|на\s+въезд\s+в)\s+(?!кыргыз|киргиз|кр\b|бишкек)\w+|"
-    r"visa\s+(?:to|for\s+entry\s+to|into)\s+(?!kyrgyz|the\s+kyrgyz|bishkek)\w+",
+    r"виз\w*\s+(?:для\s+)?(?:в|во|на\s+въезд\s+в|въезда\s+в)\s+"
+    r"(?!(?:республик\w*\s+)?(?:кыргыз|киргиз)|кр\b|бишкек)\w+|"
+    r"visa\s+(?:to|for\s+entry\s+to|into)\s+"
+    r"(?!(?:the\s+)?(?:republic\s+of\s+)?kyrgyz|bishkek)\w+",
     re.IGNORECASE)
 
 
