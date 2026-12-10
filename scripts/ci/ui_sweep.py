@@ -76,8 +76,10 @@ LAYOUT_JS = r"""
       let off=false;
       for(let a=el;a&&a!==document.body;a=a.parentElement){const s=getComputedStyle(a);
         if(s.position==='fixed'||s.position==='sticky'||s.visibility==='hidden'||+s.opacity===0
-           ||(s.transform&&s.transform!=='none'&&a!==el)){off=true;break}}
+           ||a.hidden||a.inert||a.getAttribute('aria-hidden')==='true'){off=true;break}}
       if(off) continue;
+      // Выдвижная панель, убранная за край документа, — не содержимое страницы.
+      if(r.top + window.scrollY >= d.scrollHeight - 1) continue;
       if(el.closest('details:not([open]) > :not(summary)')) continue;
       if(!last||r.bottom>last) last=r.bottom;
     }

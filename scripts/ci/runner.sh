@@ -32,9 +32,11 @@ finalize() {
   echo "EXIT $RC" >> "$OUT/log.txt"
   echo "$RC" > "$OUT/rc"; date -u +%FT%TZ > "$OUT/finished"
   echo DONE > "$OUT/state"
-  timeout 90 docker rm -f "ci-$RUN" >/dev/null 2>&1 || true
-  if [ -n "$PGID" ] && ! timeout 90 docker rm -f -v "$PGID" >/dev/null 2>&1; then
-    echo "уборка: не удалён контейнер базы $PGID" >> "$OUT/log.txt"
+  timeout -k 30 90 docker rm -f "ci-$RUN" >/dev/null 2>&1 || true
+  # База — по заранее известному имени: ID мог не вернуться, а контейнер уже создан.
+  if docker ps -a --format '{{.Names}}' | grep -qx "ci-$RUN-db" \
+     && ! timeout -k 30 90 docker rm -f -v "ci-$RUN-db" >/dev/null 2>&1; then
+    echo "уборка: не удалён контейнер базы ci-$RUN-db" >> "$OUT/log.txt"
   fi
 }
 # Прерывание — никогда не успех.
@@ -67,13 +69,13 @@ job() {
         python -m pytest tests -q -p no:cacheprovider -n 3 && RC=0 || RC=$?
       ;;
     pg)
-      PGID=$(timeout 120 docker run -d --log-driver none --no-healthcheck --name "ci-$RUN-db" --network none --cpus 1 \
+      PGID=$(timeout -k 30 120 docker run -d --log-driver none --no-healthcheck --name "ci-$RUN-db" --network none --cpus 1 \
         --memory 512m --memory-swap 512m --pids-limit 256 \
         --tmpfs /var/lib/postgresql/data:size=512m \
         -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci postgres:16)
       local ready=0
       for _ in $(seq 60); do
-        timeout 10 docker exec "$PGID" pg_isready -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
+        timeout -k 5 10 docker exec "$PGID" pg_isready -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
       done
       [ $ready = 1 ] || { echo "postgres не поднялся" > "$OUT/log.txt"; RC=4; return; }
       local files
@@ -114,7 +116,8 @@ case $cmd in
     run=$mode-$sha-$(date -u +%Y%m%d%H%M%S)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')
     mkdir "$RUNS/$run" || die "прогон $run уже есть"
     echo QUEUED > "$RUNS/$run/state"
-    nohup "$0" _job "$mode" "$sha" "$run" > "$RUNS/$run/runner.log" 2>&1 < /dev/null 8>&- &
+    # setsid, а не nohup: под nohup HUP/INT игнорируются и trap их не вернёт.
+    setsid -f "$0" _job "$mode" "$sha" "$run" > "$RUNS/$run/runner.log" 2>&1 < /dev/null 8>&-
     echo "$run"
     ;;
   _job)
