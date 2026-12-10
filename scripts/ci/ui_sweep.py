@@ -81,6 +81,25 @@ LAYOUT_JS = r"""
 """
 
 
+def guard(ctx, base):
+    """Пропускаем только GET (и POST входа) к стенду; остальное — abort и учёт."""
+    blocked: list[str] = []
+
+    def handle(route, request):
+        if request.method == "GET" or (request.method == "POST"
+                                        and request.url == base + "/admin/login"):
+            return route.continue_()
+        blocked.append(f"{request.method} {request.url}")
+        return route.abort()
+
+    ctx.route("**/*", handle)
+    return blocked
+
+
+def in_admin(path):
+    return path == "/admin" or path.startswith("/admin/")
+
+
 def login(page, base, user):
     page.goto(base + "/admin/login")
     page.fill("#login", user)
@@ -92,7 +111,7 @@ def login(page, base, user):
 
 def crawl(page, base, limit):
     host = urlparse(base).netloc
-    queue, seen = ["/admin"], set()
+    queue, seen, problems = ["/admin"], set(), []
     while queue and len(seen) < limit:
         path = queue.pop(0)
         if path in seen:
@@ -100,17 +119,21 @@ def crawl(page, base, limit):
         seen.add(path)
         try:
             page.goto(base + path, wait_until="domcontentloaded", timeout=20000)
-        except Exception:
+        except Exception as exc:
+            problems.append(f"{path}: {type(exc).__name__}")
+            continue
+        if urlparse(page.url).netloc != host or not in_admin(urlparse(page.url).path):
+            problems.append(f"{path}: увело на {page.url}")
             continue
         for href in page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))"):
             url = urldefrag(urljoin(base + path, href or ""))[0]
             u = urlparse(url)
-            if u.netloc != host or not u.path.startswith("/admin") or SKIP.search(url):
+            if u.netloc != host or not in_admin(u.path) or SKIP.search(url):
                 continue
             p = u.path + (("?" + u.query) if u.query else "")
             if p not in seen and p not in queue:
                 queue.append(p)
-    return sorted(seen)
+    return sorted(seen), problems, queue
 
 
 def main():
@@ -120,6 +143,8 @@ def main():
     ap.add_argument("--limit", type=int, default=60, help="страниц на пользователя")
     ap.add_argument("--shots", type=int, default=30, help="скриншотов на пользователя и режим")
     args = ap.parse_args()
+    if args.limit < 1:
+        ap.error("--limit должен быть > 0")
     out = Path(args.out)
     (out / "shots").mkdir(parents=True, exist_ok=True)
     findings, pages_total = [], 0
@@ -128,66 +153,104 @@ def main():
         findings.append({"level": level, "user": user, "mode": mode, "theme": theme,
                          "path": path, "kind": kind, "detail": detail})
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        for user in USERS:
-            ctx = browser.new_context(viewport=MODES[0][1])
-            page = ctx.new_page()
-            if not login(page, args.base, user):
-                add("error", user, "-", "-", "/admin/login", "login", "вход не удался")
-                ctx.close()
-                continue
-            paths = crawl(page, args.base, args.limit)
-            ctx.close()
-            for mode, viewport in MODES:
-                for theme in THEMES:
-                    ctx = browser.new_context(viewport=viewport, is_mobile=(mode == "mobile"),
-                                              color_scheme=theme)
-                    ctx.add_init_script(f"localStorage.setItem('frunze-theme','{theme}')")
-                    page = ctx.new_page()
-                    login(page, args.base, user)
-                    errors: list[str] = []
-                    page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)[:200]))
-                    page.on("console", lambda m: m.type == "error" and errors.append(
-                        "console: " + m.text[:200]))
-                    for i, path in enumerate(paths):
-                        errors.clear()
-                        try:
-                            resp = page.goto(args.base + path, wait_until="networkidle", timeout=25000)
-                        except Exception as exc:
-                            add("error", user, mode, theme, path, "timeout", type(exc).__name__)
-                            continue
-                        pages_total += 1
-                        status = resp.status if resp else 0
-                        if status >= 500:
-                            add("error", user, mode, theme, path, "http", status)
-                        elif status >= 400:
-                            add("warn", user, mode, theme, path, "http", status)
-                        for e in errors:
-                            # Стенд без сети: внешние скрипты/шрифты не грузятся — это не дефект.
-                            if "ERR_" in e or "net::" in e or "Failed to load resource" in e:
-                                continue
-                            add("error" if e.startswith("pageerror") else "warn",
-                                user, mode, theme, path, "js", e)
-                        lay = page.evaluate(LAYOUT_JS)
-                        if lay.get("overflowX", 0) > 1:
-                            add("warn", user, mode, theme, path, "overflow-x", f"{lay['overflowX']}px")
-                        if lay.get("underNav") and lay["underNav"] > 0:
-                            add("warn", user, mode, theme, path, "under-nav", f"{lay['underNav']}px")
-                        for c in page.evaluate(CONTRAST_JS):
-                            add("warn", user, mode, theme, path, "contrast",
-                                f"{c['ratio']}:1 «{c['text']}» <{c['tag']} {c['cls']}>")
-                        if i < args.shots:
-                            name = re.sub(r"[^a-zA-Z0-9]+", "_", path).strip("_") or "root"
-                            page.screenshot(path=str(out / "shots" / f"{user}-{mode}-{theme}-{name}.png"),
-                                            full_page=True)
+    state = {"complete": False}
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            for user in USERS:
+                ctx = browser.new_context(viewport=MODES[0][1])
+                blocked = guard(ctx, args.base)
+                page = ctx.new_page()
+                if not login(page, args.base, user):
+                    add("error", user, "-", "-", "/admin/login", "login", "вход не удался")
                     ctx.close()
-        browser.close()
+                    continue
+                paths, problems, left = crawl(page, args.base, args.limit)
+                for pr in problems:
+                    add("warn", user, "-", "-", "crawl", "crawl", pr)
+                if left:
+                    add("warn", user, "-", "-", "crawl", "coverage",
+                        f"лимит {args.limit}: не открыто {len(left)} ссылок, напр. {left[:3]}")
+                if len(paths) < 3:
+                    add("error", user, "-", "-", "crawl", "coverage", f"найдено всего {len(paths)} страниц")
+                for b in blocked:
+                    add("warn", user, "-", "-", "crawl", "blocked-write", b)
+                ctx.close()
+                for mode, viewport in MODES:
+                    for theme in THEMES:
+                        ctx = browser.new_context(viewport=viewport, is_mobile=(mode == "mobile"),
+                                                  color_scheme=theme)
+                        blocked = guard(ctx, args.base)
+                        ctx.add_init_script(f"localStorage.setItem('frunze-theme','{theme}')")
+                        page = ctx.new_page()
+                        if not login(page, args.base, user):
+                            add("error", user, mode, theme, "/admin/login", "login", "вход не удался")
+                            ctx.close()
+                            continue
+                        errors: list[str] = []
+                        page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)[:200]))
+                        page.on("console", lambda m: m.type == "error" and errors.append(
+                            "console: " + m.text[:200]))
+                        host = urlparse(args.base).netloc
+                        page.on("response", lambda r: r.status >= 400 and urlparse(r.url).netloc == host
+                                and errors.append(f"resource {r.status}: {r.url[:160]}"))
+                        page.on("requestfailed", lambda r: urlparse(r.url).netloc == host
+                                and r.method == "GET"
+                                and errors.append(f"requestfailed: {r.url[:160]}"))
+                        for i, path in enumerate(paths):
+                            errors.clear()
+                            try:
+                                resp = page.goto(args.base + path, wait_until="networkidle", timeout=25000)
+                            except Exception as exc:
+                                add("error", user, mode, theme, path, "timeout", type(exc).__name__)
+                                continue
+                            pages_total += 1
+                            if not in_admin(urlparse(page.url).path) or "/admin/login" in page.url:
+                                add("error", user, mode, theme, path, "session", f"увело на {page.url}")
+                                continue
+                            status = resp.status if resp else 0
+                            if status >= 500:
+                                add("error", user, mode, theme, path, "http", status)
+                            elif status >= 400:
+                                add("warn", user, mode, theme, path, "http", status)
+                            for e in errors:
+                                level = ("error" if e.startswith("pageerror")
+                                         or e.startswith("resource 5") else "warn")
+                                add(level, user, mode, theme, path, "js", e)
+                            try:
+                                lay = page.evaluate(LAYOUT_JS)
+                                if lay.get("overflowX", 0) > 1:
+                                    add("warn", user, mode, theme, path, "overflow-x", f"{lay['overflowX']}px")
+                                if lay.get("underNav") and lay["underNav"] > 0:
+                                    add("warn", user, mode, theme, path, "under-nav", f"{lay['underNav']}px")
+                                for c in page.evaluate(CONTRAST_JS):
+                                    add("warn", user, mode, theme, path, "contrast",
+                                        f"{c['ratio']}:1 «{c['text']}» <{c['tag']} {c['cls']}>")
+                                if i < args.shots:
+                                    name = re.sub(r"[^a-zA-Z0-9]+", "_", path).strip("_") or "root"
+                                    page.screenshot(path=str(out / "shots" / f"{user}-{mode}-{theme}-{name}.png"),
+                                                    full_page=True)
+                            except Exception as exc:
+                                add("warn", user, mode, theme, path, "probe", type(exc).__name__)
+                        for b in blocked:
+                            add("warn", user, mode, theme, "-", "blocked-write", b)
+                        ctx.close()
+            browser.close()
+        state["complete"] = True
+    except Exception as exc:
+        add("error", "-", "-", "-", "-", "crash", f"{type(exc).__name__}: {str(exc)[:200]}")
+    finally:
+        write_report(out, pages_total, findings, state["complete"])
+    errs = [f for f in findings if f["level"] == "error"]
+    return 1 if errs or not state["complete"] else 0
 
-    (out / "report.json").write_text(json.dumps({"pages": pages_total, "findings": findings},
+
+def write_report(out, pages_total, findings, complete):
+    (out / "report.json").write_text(json.dumps({"pages": pages_total, "complete": complete,
+                                                 "findings": findings},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
     errs = [f for f in findings if f["level"] == "error"]
-    lines = [f"# UI-обход: {pages_total} открытий страниц, ошибок {len(errs)}, "
+    lines = [f"# UI-обход{'' if complete else ' (НЕ ЗАВЕРШЁН)'}: {pages_total} открытий страниц, ошибок {len(errs)}, "
              f"предупреждений {len(findings) - len(errs)}", ""]
     groups: dict[tuple, list] = {}
     for f in findings:
