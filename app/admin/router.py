@@ -984,8 +984,8 @@ async def reports(request: Request, direction: str = "",
             actor = await actor_for_request(manager)
             async with _domain_sessionmaker()() as s:
                 money = await load_money_report(s, actor=actor, direction=chosen)
-        except Exception:  # noqa: BLE001 — ошибка не превращается в ноль: показываем её
-            log.warning("reports: деньги по договорам не прочитались")
+        except Exception as exc:  # noqa: BLE001 — ошибка не превращается в ноль: показываем её
+            log.error("reports: деньги по договорам не прочитались: %s", type(exc).__name__)
             money_error = True
         for key in ("contracts", "payments", "debts"):
             if money is not None:
@@ -995,7 +995,9 @@ async def reports(request: Request, direction: str = "",
         # `direction` затирает шапка (`_chrome`, context_processor идёт ПОСЛЕ контекста
         # обработчика) — у общего входа там всегда «visa». Выбор отчёта — отдельным именем.
         {"r": data, "manager": manager, "direction": chosen, "report_direction": chosen,
-         "directions": DIRECTIONS if _manager_bot_scope(manager) is None else [],
+         # Переключатель шапки меняет направление сессии, а отчёт читает ?direction=:
+         # нажатие в шапке отчёт не меняло, а два ряда тех же кнопок ломали шапку админа.
+         "directions": [],
          "report_directions": switch,
          "lost_reason_labels": _LOST_REASON_LABELS,
          "money": money, "money_error": money_error},
