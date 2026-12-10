@@ -1,4 +1,11 @@
-"""Ответы Марселя от 13.11.2026: сбор за e-Visa в КР и деловая поездка в США за 600$.
+"""Ответы Марселя: цена e-Visa в КР (09.12.2026, заменила 13.11) и деловая США 600$.
+
+09.12.2026 Марсель на встрече: «52 это консульский, 102 это с нашими услугами … экспресс
+155 госпошлина, цена продажи 210, два рабочих дня»; «бизнес-виза: 1 месяц 120, 2 месяца 155,
+3 месяца 188; быстрая 260, 297, 381»; «однократная» (туристическая), «мульти» (деловая);
+«для узбеков 5500, в сомах … бизнес-виза на 90 дней, срочное, мульти; рабочую узбекам не
+делаем»; «гарантию не даём, решает департамент, мы отвечаем за подачу», деньги не
+возвращаются. Источник: docs/sources/2026-12/marsel-otvety-2026-12-09.md.
 
 Оба изменения — цена клиенту, поэтому главный предмет проверки здесь не новые ответы,
 а то, что при ВЫКЛЮЧЕННЫХ флагах бот говорит ровно то же, что до 19.11.2026.
@@ -22,7 +29,8 @@ from app.channels.base import Message
 from app.core import flags
 from app.core.state import DialogState
 from app.core.visa_pricing import visa_price_reply
-from app.knowledge.entry_fees import FEES, REPLY_EN, REPLY_RU, entry_fee_reply
+from app.knowledge.entry_fees import (FEES, REPLY_EN, REPLY_RU, UZ_REPLY_EN, UZ_REPLY_RU,
+                                      entry_fee_reply)
 
 BOT = "getvisa"
 USA_BEFORE = ("По США: сопровождение 250$, консульский сбор 185$ с человека оплачивается "
@@ -66,24 +74,57 @@ def _entry_state():
 # --- A. Таблица сборов — дословно из сообщения Марселя --------------------------
 
 def test_fee_table_matches_the_message():
-    assert FEES == (("tourist", 1, 52, 155), ("business", 1, 52, 155),
-                    ("business", 2, 78, 232), ("business", 3, 93, 279))
+    assert FEES == (("tourist", 1, 102, 210), ("business", 1, 120, 260),
+                    ("business", 2, 155, 297), ("business", 3, 188, 381))
 
 
 @pytest.mark.parametrize("reply", [REPLY_RU, REPLY_EN])
 def test_reply_carries_every_confirmed_sum_and_nothing_else(reply):
     import re
     sums = sorted({int(a or b) for a, b in re.findall(r"\$(\d+)|(\d+)\$", reply)})
-    assert sums == [52, 78, 93, 155, 232, 279]
-    # Ставки постановления без комиссии и чужие строки таблицы PDF произноситься не должны.
-    for foreign in ("50$", "$50", "150$", "$150", "60$", "$60", "225", "270", "25$", "$25"):
+    assert sums == [102, 120, 155, 188, 210, 260, 297, 381]
+    # Госпошлина (52/78/93/155-сбор) клиенту как цена больше не называется: 52 — сбор,
+    # клиент платит 102. 155 остаётся только как цена деловой на 2 месяца.
+    for foreign in ("52$", "$52", "78$", "$78", "93$", "$93", "232", "279", "50$", "$50"):
         assert foreign not in reply
 
 
-def test_reply_does_not_claim_single_or_multiple_entry():
-    """Марсель кратность не назвал — бот её не выдумывает."""
-    for word in ("однократн", "многократн", "single", "multiple"):
-        assert word not in REPLY_RU.lower() and word not in REPLY_EN.lower()
+def test_reply_names_entry_count_as_marsel_said():
+    """09.12: туристическая — однократная, деловая — многократная."""
+    assert "туристическая на 30 дней (однократная)" in REPLY_RU
+    assert "Деловая (многократная)" in REPLY_RU
+    assert "(single entry)" in REPLY_EN and "Business (multiple entry)" in REPLY_EN
+
+
+@pytest.mark.parametrize("reply", [REPLY_RU, UZ_REPLY_RU])
+def test_reply_carries_no_guarantee_and_no_refund(reply):
+    assert "Гарантий выдачи визы мы не даём" in reply
+    assert "оплата не возвращается" in reply
+
+
+@pytest.mark.parametrize("line", [
+    "я из Узбекистана, сколько стоит виза?",
+    "Гражданин Узбекистана, какая цена визы",
+    "сколько стоит виза для узбеков",
+])
+def test_uzbek_citizen_gets_5500_som(line):
+    reply = entry_fee_reply(line)
+    assert reply == UZ_REPLY_RU
+    assert "5500 сом" in reply and "90 дней" in reply and "$" not in reply
+
+
+def test_uzbek_citizen_in_english():
+    assert entry_fee_reply("how much is the visa, I am from Uzbekistan") == UZ_REPLY_EN
+
+
+@pytest.mark.parametrize("line", [
+    "сколько стоит виза в Узбекистан",             # Узбекистан — страна назначения
+    "сколько стоит рабочая виза для узбеков",      # рабочая — вне таблицы
+    "я узбек, сколько стоит виза в Турцию",        # другая страна
+    "how much is a visa to Uzbekistan",
+])
+def test_uzbekistan_doubt_goes_to_the_normal_path(line):
+    assert entry_fee_reply(line) is None
 
 
 def test_reply_does_not_tell_a_visa_free_citizen_to_pay():
