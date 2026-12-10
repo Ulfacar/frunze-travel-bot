@@ -331,7 +331,11 @@
       .main-nav .more-pop { position: fixed; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); top: auto; min-width: 0; }
       .main-nav .more-pop .nav-link { flex-direction: row; justify-content: flex-start; font-size: 14px; min-height: 44px; padding: 0 10px; }
       .main-nav .more-pop .nav-link svg { width: 18px; height: 18px; }
-      body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+      /* Место под нижнюю навигацию. Не padding у body: при html, body { height: 100% }
+         он ложится на край экрана, а не на конец содержимого, и низ длинных страниц
+         (отчёты, карточка договора) уходил под меню (стенд 390px, 11.12). Распорка в
+         потоке идёт после содержимого. */
+      body::after { content: ""; display: block; height: calc(64px + env(safe-area-inset-bottom)); }
       body.chat-open .main-nav { display: none; }
       /* Шапка телефона: бренд и профиль в одной строке, вкладки и поиск — ниже. */
       .topbar > .brand { order: 0; }

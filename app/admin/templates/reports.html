@@ -181,23 +181,23 @@
   .page-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
   .period-switch { display:flex; gap:6px }
   .report-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:14px 0 }
-  .report-card { background:var(--card,#fff); border:1px solid var(--line,#e3e3e3); border-radius:10px; padding:14px 16px }
+  .report-card { background:var(--surface,#fff); border:1px solid var(--border,#e3e3e3); border-radius:10px; padding:14px 16px }
   .report-title { font-weight:600; margin-bottom:10px }
   .report-rows { display:flex; flex-direction:column; gap:6px }
   .report-row { display:flex; justify-content:space-between; gap:10px; font-variant-numeric:tabular-nums }
   .report-row .k { color:var(--muted,#6b6b6b) }
   .report-row.muted { font-size:13px; opacity:.8 }
-  .report-row.danger b { color:#b03a32 }
+  .report-row.danger b { color:var(--hot,#b03a32) }
   .report-empty { color:var(--muted,#6b6b6b); font-size:13px; line-height:1.5 }
   .report-note { color:var(--muted,#6b6b6b); font-size:12px; margin-top:8px }
-  .report-blocked { background:var(--card,#fff); border:1px solid var(--line,#e3e3e3);
+  .report-blocked { background:var(--surface,#fff); border:1px solid var(--border,#e3e3e3);
                     border-radius:10px; padding:14px 16px; margin-bottom:20px }
   .report-blocked ul { margin:0; padding-left:18px; color:var(--muted,#6b6b6b); line-height:1.6 }
   .debtors-scroll { overflow-x:auto }
   .debtors { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px }
-  .debtors th, .debtors td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line,#e3e3e3); white-space:nowrap }
+  .debtors th, .debtors td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border,#e3e3e3); white-space:nowrap }
   .debtors th { font-weight:600; color:var(--muted,#6b6b6b); font-size:12px }
   .debtors .num { text-align:right }
-  .debtors .danger { color:#b03a32; font-weight:600 }
+  .debtors .danger { color:var(--hot,#b03a32); font-weight:600 }
 </style>
 {% endblock %}
