@@ -128,15 +128,15 @@ _UZ_CITIZEN = re.compile(
     r"uzbek(?:istan)?\s+(?:citizen|passport|national)|citizens?\s+of\s+uzbekistan|"
     r"(?:\bi\s+am|\bi'm|\bwe\s+are)\s+(?:from\s+uzbekistan|uzbek\b)",
     re.IGNORECASE)
-# Узбекистан как СТРАНА НАЗНАЧЕНИЯ — не наш случай (ревью Codex 11.12).
-_UZ_DEST = re.compile(r"(?:\bв|\bна)\s+узбекистан|\b(?:to|into)\s+uzbekistan", re.IGNORECASE)
-# Отрицание гражданства: «я не гражданин Узбекистана», «I am not from Uzbekistan».
-_NEGATION = re.compile(
-    r"\bне\s+(?:являюсь\s+)?(?:граждан|из\b|узбек)|\bnot\s+(?:an?\s+)?(?:uzbek|from|citizen)",
+# Узбекская цена — только в ОДНОЗНАЧНОМ случае; любое сомнение → None (специалист).
+# После двух кругов ревью (11.12) отказ от точечных исключений в пользу грубых стоп-слов:
+# ошибиться «в сторону специалиста» безопасно, назвать 5500 сом не тому — нет.
+_UZ_DOUBT = re.compile(
+    r"\bне\b|\bнет\b|\bни\b|\bnot\b|\bno\b|n't|"           # любое отрицание
+    r"\bдля\b|\bза\s+\w+|\bfor\b|"                           # вопрос за кого-то
+    r"(?:\bв|\bна)\s+узбекистан|\b(?:to|into)\s+uzbekistan|"     # страна назначения
+    r"uzbekistan\s+visa|виз\w*\s+(?:в\s+)?узбекистан",
     re.IGNORECASE)
-# Вопрос про чужое гражданство/паспорт («а для гражданина Индии?») — при сохранённом
-# в анкете UZB это сомнение, а не повод назвать узбекскую цену.
-_OTHER_CITIZEN = re.compile(r"граждан|паспорт|citizen|passport", re.IGNORECASE)
 
 
 def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | None:
@@ -147,21 +147,18 @@ def entry_fee_reply(text: str, citizenship_iso3: str | None = None) -> str | Non
     передаёт вопрос специалисту.
     """
     body = text or ""
-    if not _PRICE.search(body) or not _VISA.search(body):
-        return None
-    if _OUT_OF_SCOPE.search(body) or _UZ_DEST.search(body):
+    if not _PRICE.search(body) or not _VISA.search(body) or _OUT_OF_SCOPE.search(body):
         return None
     english = looks_english(body)
-    uz_in_text = bool(_UZ_CITIZEN.search(body))
-    if uz_in_text and _NEGATION.search(body):
-        return None
     stored_uz = (citizenship_iso3 or "").strip().upper() == "UZB"
-    if stored_uz and not uz_in_text and _OTHER_CITIZEN.search(body):
-        return None
-    if uz_in_text or stored_uz:
-        # Узбекистан как гражданство — своя цена; любая ДРУГАЯ страна рядом — сомнение.
-        rest = _UZ_CITIZEN.sub(" ", body)
-        rest = re.sub(r"узбек\w*|uzbek\w*", " ", rest, flags=re.IGNORECASE)
+    mentions_uz = re.search(r"узбек|uzbek", body, re.IGNORECASE) is not None
+    if stored_uz or mentions_uz:
+        # Узбекский путь: 5500 сом только без единого признака сомнения.
+        if _UZ_DOUBT.search(body):
+            return None
+        if mentions_uz and not _UZ_CITIZEN.search(body):
+            return None
+        rest = re.sub(r"узбек\w*|uzbek\w*", " ", body, flags=re.IGNORECASE)
         if _OTHER_COUNTRY.search(rest):
             return None
         return UZ_REPLY_EN if english else UZ_REPLY_RU

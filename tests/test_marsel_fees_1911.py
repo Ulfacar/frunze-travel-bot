@@ -105,7 +105,7 @@ def test_reply_carries_no_guarantee_and_no_refund(reply):
 @pytest.mark.parametrize("line", [
     "я из Узбекистана, сколько стоит виза?",
     "Гражданин Узбекистана, какая цена визы",
-    "сколько стоит виза для узбеков",
+    "У меня узбекский паспорт, сколько стоит виза в Кыргызстан?",
 ])
 def test_uzbek_citizen_gets_5500_som(line):
     reply = entry_fee_reply(line)
@@ -119,6 +119,7 @@ def test_uzbek_citizen_in_english():
 
 @pytest.mark.parametrize("line", [
     "сколько стоит виза в Узбекистан",             # Узбекистан — страна назначения
+    "сколько стоит виза для узбеков",              # «для …» — грубое стоп-слово, специалист
     "сколько стоит рабочая виза для узбеков",      # рабочая — вне таблицы
     "я узбек, сколько стоит виза в Турцию",        # другая страна
     "how much is a visa to Uzbekistan",
@@ -459,11 +460,6 @@ def test_confirmed_since_0912_services_and_entry_count_are_answered(line):
     assert entry_fee_reply(line) == REPLY_RU
 
 
-def test_uzbek_passport_in_reverse_word_order():
-    assert entry_fee_reply("У меня узбекский паспорт, сколько стоит виза в Кыргызстан?") \
-        == UZ_REPLY_RU
-
-
 @pytest.mark.parametrize("line", [
     "Я не гражданин Узбекистана, сколько стоит виза?",
     "Я узбек, сколько стоит виза в Узбекистан?",
@@ -488,3 +484,14 @@ def test_entry_turn_passes_the_stored_citizenship(monkeypatch):
     state = _entry_state()
     state.qualification["kg_entry"]["citizenship_iso3"] = "UZB"
     assert asyncio.run(runner.run_kg_entry_turn(state, "Сколько стоит виза?")) == UZ_REPLY_RU
+
+
+@pytest.mark.parametrize("line,stored", [
+    ("Я не из Узбекистана, сколько стоит виза в Кыргызстан?", "UZB"),
+    ("У меня нет узбекского паспорта, сколько стоит виза в Кыргызстан?", None),
+    ("А для индийца сколько стоит виза в Кыргызстан?", "UZB"),
+    ("How much is an Uzbekistan visa?", "UZB"),
+])
+def test_second_review_round_any_doubt_names_no_uzbek_price(line, stored):
+    """Ревью Codex 11.12, второй круг: любое сомнение — без суммы, вопрос специалисту."""
+    assert entry_fee_reply(line, stored) is None
