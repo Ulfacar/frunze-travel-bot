@@ -40,43 +40,57 @@ import pathlib
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import secrets
 
 ACTIVE = ("planned", "rescheduled")
 STACKED_ACTOR = "system:touch_superseded"          # = touches.SUPERSEDE_ACTOR
 STALE_ACTOR = "system:cleanup_stale_2026-12"
 OUR_ACTORS = (STACKED_ACTOR, STALE_ACTOR)
+# Сознательно принятое ограничение (ревью Codex 11.12, P2): касание, снятое по давности,
+# считается сделанным (`_counts`), иначе бот поставил бы «Касание 1» заново — он трогает
+# клиентов, молчащих до touch_max_age_days=30, и завал вернулся бы на следующем прогоне.
+# Цена: если ПОСЛЕ чистки клиенту поставят «Слился», а потом он вернётся и снова замолчит,
+# новой цепочки касаний у него не будет (гигиена сбрасывает только открытые касания).
+# Исходы люди ставят ~6 в месяц — случай редкий; менеджер может поставить задачу руками.
 
 
-async def plan(sessionmaker, *, stale_days: int | None, today) -> dict:
-    """Что будет отменено. Только чтение."""
-    from sqlalchemy import select
-    from app.domain.models import CalendarTask
-
-    async with sessionmaker() as session:
-        rows = (await session.execute(
-            select(CalendarTask.id, CalendarTask.user_id, CalendarTask.manager_id,
-                   CalendarTask.comment, CalendarTask.scheduled_date, CalendarTask.status)
-            .where(CalendarTask.created_by == "bot", CalendarTask.status.in_(ACTIVE))
-            .order_by(CalendarTask.id))).all()
-
+def _select(rows, *, stale_days, today):
+    """Отбор кандидатов по текущему состоянию строк — один для показа и для записи."""
     newest: dict[str, int] = {}
     for r in rows:
         if r.user_id and (r.comment or "").startswith("Касание "):
             newest[r.user_id] = max(newest.get(r.user_id, 0), r.id)
-
-    stacked, stale = [], []
     cutoff = today - timedelta(days=stale_days) if stale_days else None
+    stacked, stale = [], []
     for r in rows:
-        item = {"id": r.id, "manager": r.manager_id, "status": r.status,
-                "date": r.scheduled_date.isoformat() if r.scheduled_date else None}
-        is_touch = (r.comment or "").startswith("Касание ")
-        if is_touch and r.user_id and r.id != newest[r.user_id]:
-            stacked.append(item)
+        if (r.comment or "").startswith("Касание ") and r.user_id and r.id != newest[r.user_id]:
+            stacked.append(r)
         elif cutoff is not None and r.scheduled_date and r.scheduled_date < cutoff:
-            stale.append(item)
-    open_by_manager = Counter(r.manager_id for r in rows)
-    return {"open_bot_tasks": len(rows), "open_by_manager": dict(open_by_manager),
-            "stacked": stacked, "stale": stale}
+            stale.append(r)
+    return stacked, stale
+
+
+def _query(lock: bool):
+    from sqlalchemy import select
+    from app.domain.models import CalendarTask
+    q = (select(CalendarTask)
+         .where(CalendarTask.created_by == "bot", CalendarTask.status.in_(ACTIVE))
+         .order_by(CalendarTask.id))
+    return q.with_for_update() if lock else q
+
+
+def _item(t):
+    return {"id": t.id, "manager": t.manager_id, "status": t.status,
+            "date": t.scheduled_date.isoformat() if t.scheduled_date else None}
+
+
+async def plan(sessionmaker, *, stale_days: int | None, today) -> dict:
+    """Что будет отменено. Только чтение."""
+    async with sessionmaker() as session:
+        rows = (await session.scalars(_query(lock=False))).all()
+    stacked, stale = _select(rows, stale_days=stale_days, today=today)
+    return {"open_bot_tasks": len(rows), "open_by_manager": dict(Counter(r.manager_id for r in rows)),
+            "stacked": [_item(t) for t in stacked], "stale": [_item(t) for t in stale]}
 
 
 def report(p: dict) -> str:
@@ -90,54 +104,62 @@ def report(p: dict) -> str:
     return "\n".join(lines)
 
 
-async def apply(sessionmaker, p: dict, backup_dir: pathlib.Path) -> pathlib.Path:
-    """Бэкап, затем отмена. Бэкап пишется ДО первой записи в базу."""
-    from sqlalchemy import select
-    from app.domain.calendar_tasks import CalendarTaskService
-    from app.domain.models import CalendarTask
+async def apply(sessionmaker, *, stale_days: int | None, today,
+                backup_dir: pathlib.Path) -> pathlib.Path:
+    """Отбор заново под блокировкой строк, бэкап, отмена — в одной транзакции.
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    path = backup_dir / f"cleanup-touches-{stamp}.json"
-    todo = [(x, STACKED_ACTOR) for x in p["stacked"]] + [(x, STALE_ACTOR) for x in p["stale"]]
-    path.write_text(json.dumps({"made_at": stamp, "tasks": [
-        dict(x, actor=a) for x, a in todo]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    done = 0
+    Показ мог устареть (менеджер перенёс или закрыл задачу), поэтому кандидаты
+    пересчитываются по строкам, заблокированным `FOR UPDATE` (ревью Codex 11.12, P1).
+    Каждая отмена помечена номером запуска: откат трогает только свои отмены.
+    """
+    from app.domain.calendar_tasks import _log_event, _now
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4)
+    path = backup_dir / f"cleanup-touches-{run_id}.json"
     async with sessionmaker() as session:
-        for item, actor in todo:
-            task = await session.scalar(select(CalendarTask).where(CalendarTask.id == item["id"]))
-            # Задачу могли закрыть между показом и записью — не трогаем.
-            if task is None or task.status not in ACTIVE or task.created_by != "bot":
-                continue
-            await CalendarTaskService.cancel(session, task, actor=actor)
-            done += 1
+        rows = (await session.scalars(_query(lock=True))).all()
+        stacked, stale = _select(rows, stale_days=stale_days, today=today)
+        todo = [(t, STACKED_ACTOR) for t in stacked] + [(t, STALE_ACTOR) for t in stale]
+        # Бэкап — до первой записи, с фактическим состоянием и номером запуска.
+        with path.open("x", encoding="utf-8") as fh:
+            json.dump({"run_id": run_id, "tasks": [dict(_item(t), actor=a) for t, a in todo]},
+                      fh, ensure_ascii=False, indent=1)
+        for task, actor in todo:
+            prev = task.status
+            task.status, task.cancelled_at = "cancelled", _now()
+            await session.flush()
+            await _log_event(session, task, "cancelled", actor=actor, from_status=prev,
+                             to_status="cancelled", detail=f"cleanup_run={run_id}")
         await session.commit()
-    print(f"Отменено: {done} из {len(todo)}. Бэкап: {path}")
+    print(f"Отменено: {len(todo)}. Запуск {run_id}. Бэкап: {path}")
     return path
 
 
 async def restore(sessionmaker, path: pathlib.Path) -> int:
-    """Вернуть задачи из бэкапа, отменённые этим скриптом (по последнему событию)."""
+    """Вернуть задачи, отменённые ЭТИМ запуском, если после отмены с ними ничего не было."""
     from sqlalchemy import select
     from app.domain.calendar_tasks import _log_event
     from app.domain.models import CalendarTask, CalendarTaskEvent
 
     data = json.loads(path.read_text(encoding="utf-8"))
+    mark = f"cleanup_run={data['run_id']}"
     back = 0
     async with sessionmaker() as session:
         for item in data["tasks"]:
-            task = await session.scalar(select(CalendarTask).where(CalendarTask.id == item["id"]))
+            task = await session.scalar(select(CalendarTask).where(
+                CalendarTask.id == item["id"]).with_for_update())
             if task is None or task.status != "cancelled":
                 continue
-            last = await session.scalar(
-                select(CalendarTaskEvent.actor).where(CalendarTaskEvent.task_id == task.id,
-                                                      CalendarTaskEvent.event == "cancelled")
-                .order_by(CalendarTaskEvent.id.desc()).limit(1))
-            if last not in OUR_ACTORS:
-                continue
+            last = (await session.execute(
+                select(CalendarTaskEvent.event, CalendarTaskEvent.detail)
+                .where(CalendarTaskEvent.task_id == task.id)
+                .order_by(CalendarTaskEvent.id.desc()).limit(1))).first()
+            if last is None or last.event != "cancelled" or last.detail != mark:
+                continue                    # отменил не этот запуск или после были события
             task.status, task.cancelled_at = item["status"], None
             await session.flush()
             await _log_event(session, task, "restored", actor="system:cleanup_restore",
-                             from_status="cancelled", to_status=item["status"])
+                             from_status="cancelled", to_status=item["status"], detail=mark)
             back += 1
         await session.commit()
     print(f"Возвращено: {back} из {len(data['tasks'])}")
@@ -167,7 +189,8 @@ async def main(argv=None) -> int:
     if not args.apply:
         print("\nПОКАЗ: ничего не записано. Для записи — --apply.")
         return 0
-    await apply(sm, p, pathlib.Path(args.backup_dir))
+    await apply(sm, stale_days=args.stale_days, today=bishkek_today(),
+                backup_dir=pathlib.Path(args.backup_dir))
     return 0
 
 
