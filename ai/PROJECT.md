@@ -76,7 +76,7 @@ tests; do not infer a current production revision from them.
 ## Commands
 - install: `pip install -r requirements.txt` (корень репозитория)
 - dev: `uvicorn app.main:app --reload` (корень; нужен `.env` локально)
-- test: `python -m pytest tests -q` — **именно `tests`, не корень**: в `runs/` лежат временные
+- test: **только на VPS** (`scripts/ci/vps.sh full|pg|ui|all [ref]`, правило в `AGENTS.md`); внутри — `python -m pytest tests -q` — **именно `tests`, не корень**: в `runs/` лежат временные
   каталоги, на которых сборка падает по правам на Windows. Сейчас 1754 passed, 4 skipped.
 - lint: N/A — линтер в репозитории не настроен (нет ruff/flake8/конфигов)
 - typecheck: N/A — mypy не настроен

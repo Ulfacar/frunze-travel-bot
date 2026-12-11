@@ -4,6 +4,12 @@ This file defines HOW to work. `ai/PROJECT.md` describes the project;
 `ai/STATE.md` points to current work. Read `ai/README.md` for setup.
 Project facts belong in the profile, not in this universal core.
 
+> 🔴 **ПРАВИЛО ПРОЕКТА (Алан, 11.12.2026): ВСЕ прогоны и тесты — только на сервере (VPS).**
+> Любой pytest — полный, PG, точечный по одному файлу — а также UI-обходы, симуляции,
+> стенды и сборки запускаются на VPS (`scripts/ci/vps.sh full|pg|ui|all [ref]`, разовые
+> точечные — в контейнере `frunze-ci:py312` на VPS). На ноутбуке (8 ГБ ОЗУ) тесты не
+> запускать вообще: только редактирование, git и Codex (он считает в облаке).
+
 ## 1. Restore context
 
 1. Read applicable repository instructions, this file, `ai/protocol.json`, and `ai/PROJECT.md`.
