@@ -48,7 +48,11 @@ CONTRAST_JS = r"""
     if(hit&&cs.backgroundImage&&cs.backgroundImage!=='none') return null;   // градиент — не мерим
     const c=rgb(cs.backgroundColor);
     if(hit&&c&&(c.length<4||c[3]>0.5))return c; el=el.parentElement}
-    return rgb(getComputedStyle(document.documentElement).backgroundColor)||[255,255,255]}
+    return page()}
+  // Фон страницы: прозрачный <html> — не чёрный (так 11.12 вышло 832 ложных «2.77:1»).
+  function page(){for(const e of [document.body,document.documentElement]){
+    const c=e&&rgb(getComputedStyle(e).backgroundColor); if(c&&(c.length<4||c[3]>0.5)) return c}
+    return [255,255,255]}
   const out=[]; const seen=new Set();
   for(const el of document.querySelectorAll('body *')){
     if(!el.childNodes.length) continue;
@@ -56,6 +60,7 @@ CONTRAST_JS = r"""
     if(!own) continue;
     const r=el.getBoundingClientRect(); const cs=getComputedStyle(el);
     if(r.width<2||r.height<2||cs.visibility==='hidden'||cs.display==='none'||+cs.opacity<.5) continue;
+    if(el.closest('details:not([open]) > :not(summary)')) continue;   // закрытое меню не видно
     const fg=rgb(cs.color); if(!fg) continue; const b=bg(el); if(!b) continue;
     const L1=lum(fg),L2=lum(b); const k=(Math.max(L1,L2)+.05)/(Math.min(L1,L2)+.05);
     if(k<3){const t=el.textContent.trim().slice(0,40); if(seen.has(t))continue; seen.add(t);
