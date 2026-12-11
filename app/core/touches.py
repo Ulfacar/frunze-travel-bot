@@ -390,8 +390,7 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     отдельного вида задачи не вводим, потому что `kind` разошёлся бы с интерфейсом
     календаря, где виды задач перечислены руками.
     """
-    from sqlalchemy import and_, exists, func, select
-    from sqlalchemy.orm import aliased
+    from sqlalchemy import and_, func, select
     from app.domain.models import CalendarTask, CalendarTaskEvent
     is_touch = (CalendarTask.created_by == "bot",
                 CalendarTask.comment.like("Касание %"))
@@ -406,16 +405,18 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     # цепочка не в счёт, как и без замены (ревью Codex 11.12).
     superseded = select(CalendarTaskEvent.task_id).where(
         CalendarTaskEvent.event == "cancelled", CalendarTaskEvent.actor == SUPERSEDE_ACTOR)
-    later = aliased(CalendarTask)
-    reset_later = exists().where(
-        later.user_id == CalendarTask.user_id, later.id > CalendarTask.id,
-        later.created_by == "bot", later.comment.like("Касание %"),
-        later.id.in_(hygiene_cancelled))
+    # Последнее снятое по исходу касание клиента — один раз на клиента, а не
+    # коррелированным подзапросом на каждую строку (на PG тот был в 10 раз медленнее).
+    reset = (select(CalendarTask.user_id.label("uid"), func.max(CalendarTask.id).label("mx"))
+             .where(*is_touch, CalendarTask.id.in_(hygiene_cancelled))
+             .group_by(CalendarTask.user_id).subquery())
     async with sessionmaker() as session:
         by_user = (await session.execute(
-            select(CalendarTask.user_id, func.count()).where(
-                *is_touch, CalendarTask.id.notin_(hygiene_cancelled),
-                ~and_(CalendarTask.id.in_(superseded), reset_later))
+            select(CalendarTask.user_id, func.count())
+            .outerjoin(reset, reset.c.uid == CalendarTask.user_id)
+            .where(*is_touch, CalendarTask.id.notin_(hygiene_cancelled),
+                   ~and_(CalendarTask.id.in_(superseded),
+                         func.coalesce(reset.c.mx, 0) > CalendarTask.id))
             .group_by(CalendarTask.user_id))).all()
         # Бюджет считаем по дате СОЗДАНИЯ, а не по дате, на которую задача стоит.
         # Иначе его обходит обычное действие менеджера: «Перенести на завтра»
