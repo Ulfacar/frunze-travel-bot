@@ -9,3 +9,5 @@ d1d5138c15e9101b3ef73d1f38126c98e2f716a0:ai/reviews/2026-10-13-e6-30d-snapshot-e
 cdedfd84502fa13b6bb358cd2df316274872029b:tests/test_secret_redaction.py:generic-api-key:19
 # Тестовый пароль; сверен с боевыми логинами 27.11 — не совпадает ни с одним из 9:
 fca71a507009fbc1abfa63e56d9b545c29e16a73:tests/test_passwords.py:generic-api-key:90
+# Ключ идемпотентности в тесте отправки (0123…cdef подряд), не секрет — 11.12.2026:
+9f26b2208bd0dad3b63fdd2fd3431e7e90427dc4:tests/test_panel_send_once.py:generic-api-key:17
