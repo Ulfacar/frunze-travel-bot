@@ -23,11 +23,15 @@ check_sha() { [[ "${1:-}" =~ ^[0-9a-f]{8,40}$ ]] || die "плохой sha"; }
 check_mode() { [[ "${1:-}" =~ ^(full|pg|ui)$ ]] || die "плохой режим"; }
 
 # Состояние прогона — глобальное: финализатор срабатывает и после выхода из job().
-RUN=""; OUT=""; PGID=""; RC=""
+RUN=""; OUT=""; PGID=""; RC=""; CHILD=""
 finalize() {
   local code=$?
+  # Повторный сигнал не обрывает уборку (ревью Codex 11.12): она ограничена по времени,
+  # а итог уже определён первым сигналом.
+  trap '' TERM INT HUP
   [ -n "$RUN" ] || return 0
   [ -n "$RC" ] || RC=$code; [ "$RC" != 0 ] || [ $code = 0 ] || RC=$code
+  stop_child
   # Итог фиксируется ДО уборки: зависшая уборка не оставит прогон без rc.
   echo "EXIT $RC" >> "$OUT/log.txt"
   echo "$RC" > "$OUT/rc"; date -u +%FT%TZ > "$OUT/finished"
@@ -47,13 +51,46 @@ trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP
 
 # Прогон: потолок времени и размера лога, чтобы зависание не держало очередь,
 # а разросшийся лог не съел общий с продом диск.
+# Прогон идёт в фоне СВОЕЙ группой процессов (setsid), а скрипт ждёт его через `wait`:
+# bash обрабатывает trap только между командами, и сигнал во время 75-минутного
+# `docker run` ждал бы его конца (11.12.2026). `wait` сигнал прерывает сразу.
 capped() {  # capped <секунды> <команда...>
   local secs=$1; shift
   set +e
-  timeout --kill-after=60 "$secs" "$@" 2>&1 | head -c 104857600 > "$OUT/log.txt"
-  local rc=${PIPESTATUS[0]}
+  # Сигнал между `&` и `CHILD=$!` только запоминаем: иначе уборка не знала бы, кого
+  # гасить. Замок очереди (fd 9) фоновому прогону не передаём.
+  local pending=""
+  trap 'pending=143' TERM; trap 'pending=130' INT; trap 'pending=129' HUP
+  # `timeout --foreground`: без него timeout уходит в СВОЮ группу и гашение группы
+  # прогона его не задевает (проверено 11.12). Сама работа — в контейнере, его
+  # добивает `docker rm -f` в finalize.
+  setsid bash -c 'out=$1; secs=$2; shift 2
+    timeout --foreground --kill-after=60 "$secs" "$@" 2>&1 | head -c 104857600 > "$out"
+    exit "${PIPESTATUS[0]}"' capped "$OUT/log.txt" "$secs" "$@" 9>&- &
+  CHILD=$!
+  trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP
+  [ -z "$pending" ] || on_signal "$pending"
+  wait "$CHILD"; local rc=$?
+  CHILD=""
   set -e
   return "$rc"
+}
+
+# Погасить фоновый прогон ЦЕЛИКОМ (группа: timeout, команда, head) и дождаться, пока
+# не останется ни одного процесса: 20 с мягко, потом жёстко. Повтор в цикле ловит и
+# процессы, родившиеся после первого сигнала. Только после этого пишется EXIT: живой
+# `head` иначе мог бы затереть маркер (ревью Codex 11.12). Хвост лога прерванного
+# прогона при этом может не дописаться — это допустимо.
+stop_child() {
+  local c=$CHILD i sig
+  [ -n "$c" ] || return 0
+  for i in $(seq 30); do
+    kill -0 -- "-$c" 2>/dev/null || kill -0 "$c" 2>/dev/null || return 0
+    if [ "$i" -le 20 ]; then sig=TERM; else sig=KILL; fi
+    kill -s "$sig" -- "-$c" 2>/dev/null || kill -s "$sig" "$c" 2>/dev/null || true
+    sleep 1
+  done
+  echo "уборка: фоновый прогон $c не завершился за 30 с" >> "$OUT/log.txt"
 }
 
 job() {
