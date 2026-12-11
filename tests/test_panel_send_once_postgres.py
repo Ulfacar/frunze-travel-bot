@@ -49,7 +49,7 @@ def test_postgres_concurrent_http_and_restart(api):
                 assert api.send.await_count == 1
                 # Авария после фиксации ключа: записи результата нет, отправлять нельзя.
                 key = "f" * 32
-                idem = "panel-send:" + hashlib.sha256((UID + "\0" + key).encode()).hexdigest()
+                idem = "panel-send:" + hashlib.sha256((UID + "\0" + key + "\0" + "Synthetic message").encode()).hexdigest()
                 mid, _ = await store.add_message_once(
                     UID, "manager", "Synthetic orphan", idempotency_key=idem, status="pending")
                 r = await post(c, key)
