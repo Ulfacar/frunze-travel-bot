@@ -10,7 +10,9 @@ import pytest
 
 
 BASH = shutil.which("bash")
-pytestmark = pytest.mark.skipif(BASH is None, reason="bash отсутствует в PATH")
+# Без git тест не проверяет ворота, а падает на окружении (образ CI без git, 11.12.2026).
+pytestmark = pytest.mark.skipif(BASH is None or shutil.which("git") is None,
+                                reason="bash или git отсутствует в PATH")
 ROOT = Path(__file__).resolve().parents[1]
 GATE = (ROOT / "scripts/ci/deploy_gate.sh").read_text(encoding="utf-8")
 

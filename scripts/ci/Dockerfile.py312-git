@@ -1,0 +1,10 @@
+# Образ тестов на VPS (`frunze-ci:py312`) + git: тестам ворот деплоя
+# (tests/test_deploy_gate.py) нужен настоящий git (11.12.2026: без него 58 ошибок).
+# Сборка на VPS:  docker build -t frunze-ci:py312 -f Dockerfile.py312-git .
+# (базовый frunze-ci:py312 = образ приложения + pytest, pytest-asyncio, pytest-xdist,
+#  beautifulsoup4, PyMuPDF — см. docker history).
+FROM frunze-ci:py312
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+USER appuser
