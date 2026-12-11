@@ -11,7 +11,7 @@ from app.domain import entry_deadlines as current
 from app.domain.entry_storage import EntryStorageInvalid
 
 
-def test_actual_pre_d_writer_receipts_read_retry_and_explicit_replay_drift(env,monkeypatch):
+def test_actual_pre_d_writer_receipts_read_retry_and_explicit_replay_drift(env,monkeypatch,tmp_path):
     path=Path(__file__).resolve().parent/'fixtures/entry_deadlines_pre_d.py'
     spec=importlib.util.spec_from_file_location('app.domain._audit_actual_legacy_deadlines',path)
     old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
@@ -37,8 +37,16 @@ def test_actual_pre_d_writer_receipts_read_retry_and_explicit_replay_drift(env,m
     helpers.write(env,app,'clear',dict(reason='wrong_document'))
     assert task_helpers.read(env,app)['current']['task']['status']=='cancelled'
     assert helpers.write(env,app,'manual',helpers.manual(),revision=1,key='manual-1')==original
-    Path('runs').mkdir(exist_ok=True)  # в чистой копии (CI) каталога runs/ нет
-    Path('runs/audit-actual-legacy-upgrade.json').write_text(json.dumps(dict(
+    # Квитанция аудита — в runs/ (рабочая копия), а где каталог только для чтения
+    # (контейнер CI на VPS, код смонтирован от root) — во временную папку: падение на
+    # записи квитанции после всех прошедших проверок было ложным «красным» (11.12.2026).
+    out=Path('runs')
+    try:
+        out.mkdir(exist_ok=True)  # в чистой копии (CI) каталога runs/ нет
+        (out/'.write-probe').touch(); (out/'.write-probe').unlink()
+    except OSError:
+        out=tmp_path
+    (out/'audit-actual-legacy-upgrade.json').write_text(json.dumps(dict(
         seed_commit='5e91ddb',actual_archived_handler=True,original_runtime=old._runtime(),
         current_runtime=current._runtime(),historical_read_equal=True,old_retry_equal=True,
         unchanged_manual_date=True,new_clear_cancelled_existing_task=True,
