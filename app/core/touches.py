@@ -56,6 +56,12 @@ FLAG = "visa_touch_tasks_enabled"
 CLOSE_FLAG = "auto_close_after_touches_enabled"
 HYGIENE_FLAG = "touch_hygiene_enabled"
 HYGIENE_ACTOR = "system:touch_outcome_closed"
+# Новое касание снимает прежнее открытое касание того же клиента (замер 11.12.2026: 921
+# задача на 511 клиентов, у 252 висит 2–4 касания разом — «Касание 1» никто не сделал,
+# а сверху легли 2 и 3). Отменённое так касание СЧИТАЕТСЯ сделанным в `_counts`
+# (там исключается только HYGIENE_ACTOR): нумерация и автозакрытие не меняются.
+SUPERSEDE_FLAG = "touch_supersede_enabled"
+SUPERSEDE_ACTOR = "system:touch_superseded"
 ACTIVE = ("planned", "rescheduled")
 TERMINAL_OUTCOMES = {"won", "lost"}
 # Причина из справочника панели (`router.LOST_REASONS`). Берём код, а не текст:
@@ -384,7 +390,8 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     отдельного вида задачи не вводим, потому что `kind` разошёлся бы с интерфейсом
     календаря, где виды задач перечислены руками.
     """
-    from sqlalchemy import func, select
+    from sqlalchemy import and_, exists, func, select
+    from sqlalchemy.orm import aliased
     from app.domain.models import CalendarTask, CalendarTaskEvent
     is_touch = (CalendarTask.created_by == "bot",
                 CalendarTask.comment.like("Касание %"))
@@ -394,10 +401,21 @@ async def _counts(sessionmaker, day) -> tuple[dict[str, int], dict[str, int], di
     # касания должны пойти заново, а не «все три уже сделаны» (ревью 30.11).
     hygiene_cancelled = select(CalendarTaskEvent.task_id).where(
         CalendarTaskEvent.event == "cancelled", CalendarTaskEvent.actor == HYGIENE_ACTOR)
+    # Касание, снятое заменой (SUPERSEDE_ACTOR), считается сделанным — пока цепочку не
+    # сбросила гигиена: если ПОЗЖЕ по клиенту есть касание, снятое по исходу, вся прежняя
+    # цепочка не в счёт, как и без замены (ревью Codex 11.12).
+    superseded = select(CalendarTaskEvent.task_id).where(
+        CalendarTaskEvent.event == "cancelled", CalendarTaskEvent.actor == SUPERSEDE_ACTOR)
+    later = aliased(CalendarTask)
+    reset_later = exists().where(
+        later.user_id == CalendarTask.user_id, later.id > CalendarTask.id,
+        later.created_by == "bot", later.comment.like("Касание %"),
+        later.id.in_(hygiene_cancelled))
     async with sessionmaker() as session:
         by_user = (await session.execute(
             select(CalendarTask.user_id, func.count()).where(
-                *is_touch, CalendarTask.id.notin_(hygiene_cancelled))
+                *is_touch, CalendarTask.id.notin_(hygiene_cancelled),
+                ~and_(CalendarTask.id.in_(superseded), reset_later))
             .group_by(CalendarTask.user_id))).all()
         # Бюджет считаем по дате СОЗДАНИЯ, а не по дате, на которую задача стоит.
         # Иначе его обходит обычное действие менеджера: «Перенести на завтра»
@@ -486,6 +504,25 @@ async def cancel_for_finished(*, sessionmaker=None) -> int:
     return cancelled
 
 
+async def _supersede_previous(session, task) -> int:
+    """Отменить прежние открытые касания этого клиента, кроме только что созданного.
+
+    Только касания бота («Касание …»): задачи, поставленные человеком, и ночные
+    автозадачи не трогаем. Клиент — по `user_id` диалога, как в `_counts`.
+    """
+    from sqlalchemy import select
+    from app.domain.calendar_tasks import CalendarTaskService
+    from app.domain.models import CalendarTask
+    if not task.user_id:
+        return 0
+    old = (await session.scalars(select(CalendarTask).where(
+        *_is_touch_clause(), CalendarTask.user_id == task.user_id,
+        CalendarTask.status.in_(ACTIVE), CalendarTask.id != task.id))).all()
+    for t in old:
+        await CalendarTaskService.cancel(session, t, actor=SUPERSEDE_ACTOR)
+    return len(old)
+
+
 async def run(now: datetime | None = None, *, sessionmaker=None) -> int:
     """Джоба: создать задачи-напоминания. Возвращает число созданных задач."""
     from app.core import flags
@@ -518,6 +555,7 @@ async def run(now: datetime | None = None, *, sessionmaker=None) -> int:
                                    busy_users=busy)
     if not targets:
         return 0
+    supersede = await flags.get_flag(SUPERSEDE_FLAG, cfg.touch_supersede_enabled)
     created = 0
     async with sessionmaker() as session:
         for target in targets:
@@ -532,15 +570,20 @@ async def run(now: datetime | None = None, *, sessionmaker=None) -> int:
             is_whatsapp = str(getattr(conv, "channel", "") or "").strip().lower() in (
                 "whatsapp", "wappi")
             try:
-                contact = await ContactService.find_or_create_by_identity(
-                    session, "phone", ident, assume_e164=is_whatsapp)
-                await CalendarTaskService.create(
-                    session, manager_id=target["owner"], direction=direction,
-                    kind="call", scheduled_date=day, scheduled_at=None,
-                    contact_id=contact.id, user_id=getattr(conv, "user_id", "") or "",
-                    priority="normal", created_by="bot",
-                    comment=(f"Касание {target['number']} — клиент молчит "
-                             f"{target['silent_days']} дн. Текст: {target['text']}"))
+                # Свой savepoint на клиента: сбой отмены старого касания откатывает только
+                # этого клиента, а не всю порцию (ревью Codex 11.12).
+                async with session.begin_nested():
+                    contact = await ContactService.find_or_create_by_identity(
+                        session, "phone", ident, assume_e164=is_whatsapp)
+                    task = await CalendarTaskService.create(
+                        session, manager_id=target["owner"], direction=direction,
+                        kind="call", scheduled_date=day, scheduled_at=None,
+                        contact_id=contact.id, user_id=getattr(conv, "user_id", "") or "",
+                        priority="normal", created_by="bot",
+                        comment=(f"Касание {target['number']} — клиент молчит "
+                                 f"{target['silent_days']} дн. Текст: {target['text']}"))
+                    if supersede:
+                        await _supersede_previous(session, task)
                 created += 1
             except Exception:  # noqa: BLE001 — один лид не должен валить остальные
                 log.warning("touch task failed user=%s",
