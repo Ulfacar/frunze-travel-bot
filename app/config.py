@@ -696,6 +696,7 @@ class Settings(BaseSettings):
     # /admin/morning доступен всегда; Telegram-пуш — только если задан managers_telegram_chat_id
     # (+ telegram_bot_token). chat_id группы менеджеров можно завести позже без правки кода.
     morning_brief_enabled: bool = False
+    usage_report_enabled: bool = False     # CRM: еженедельный отчёт только владельцу
     morning_brief_hour: int = 9              # час Бишкека для отправки, окно [hour, hour+3); держать 0–20
     managers_telegram_chat_id: str = ""      # chat_id группы менеджеров (пусто → без Telegram-пуша)
     # Токен бота для пуша менеджерам. Пусто → фолбэк на telegram_bot_token (легаси демо-бот). Прод:

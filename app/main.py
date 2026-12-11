@@ -58,7 +58,7 @@ async def lifespan(app: FastAPI):
     from app.core import (awaiting, balance_guard, bitrix_pipeline_job, calendar_brief,
                           channel_heartbeat, followup, instant_handoff, manager_sync,
                           morning_brief, outcome_infer, rescore, scheduler, touches, tours_health,
-                          tours_summary, wappi_health, watchdog)
+                          tours_summary, usage_report, wappi_health, watchdog)
     scheduler.register("watchdog", watchdog.run)
     # Основной сторож каналов: спрашивает у Wappi, авторизован ли профиль. Точный факт
     # вместо догадки по тишине — 03.08 Wappi знал о разлогине, а мы 12 часов не знали.
@@ -78,6 +78,7 @@ async def lifespan(app: FastAPI):
     scheduler.register("rescore", rescore.run)          # ghost-ре-скоринг тира готовности
     scheduler.register("outcome_infer", outcome_infer.run)  # LLM-исход (gated OFF)
     scheduler.register("morning_brief", morning_brief.run)  # утренний горячий лист (gated OFF)
+    scheduler.register("usage_report", usage_report.run)  # использование CRM владельцу (OFF)
     scheduler.register("calendar_brief", calendar_brief.run)  # персональный план дня (gated OFF)
     scheduler.register("tours_summary", tours_summary.run)  # еженедельная тур-сводка владельцу (gated OFF)
     # Дайджест готовых заявок для каналов, переведённых с мгновенных пушей (gated OFF).

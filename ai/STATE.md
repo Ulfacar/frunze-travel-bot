@@ -1,3 +1,15 @@
+# 11.12.2026 — weekly CRM usage report, working tree for Claude Opus
+- Task: `ai/tasks/2026-12-11-usage-report.md`; handoff: `ai/handoffs/2026-12-11-1715-usage-report.md`.
+- Branch `feat/owner-answers-2026-11-05`, UNCOMMITTED; initial base `2372e4f`, HEAD observed
+  at completion `574fdff` (advanced externally; builder made no commits).
+- Default-OFF `usage_report_enabled`; Monday 09–12 Bishkek; first ops recipient only;
+  rolling weekly metrics, human completions/outcomes, backlog and top eight actors.
+- 19 tests PASS (only `tests/test_usage_report.py`, project .venv, 3.52s); diff check PASS.
+- PARTIALLY_READY: requested Claude Opus review UNKNOWN (ECONNREFUSED; elevated retry
+  rejected: `approval request failed`). Next action: read-only Opus review of task and
+  code/test snapshot `ai/reviews/2026-12-11-usage-report-snapshot.json`.
+- No SSH, production, commit, full suite or heavy tests performed. Earlier work below preserved.
+
 # 11.12.2026 ~10:40 UTC — CI/CD: ворота деплоя, ночной прогон, образ с git (пара Codex ↔ Opus)
 - Репо ПУБЛИЧНОЕ (Алан: оставить на 2 дня, 13.12 напомнить закрыть). gitleaks по истории: 6 находок, все ложные; CI зелёный с `7a02c16`.
 - Ветка по умолчанию на GitHub = `feat/owner-answers-2026-11-05` (была `main`, отставала на 341 коммит) → ночной прогон впервые

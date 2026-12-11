@@ -1,0 +1,29 @@
+{
+    "initial_base":  "2372e4f",
+    "head_at_completion":  "574fdff",
+    "revision":  "UNCOMMITTED",
+    "reviewer":  "Claude Opus requested; unavailable",
+    "review":  "UNKNOWN",
+    "files":  [
+                  {
+                      "path":  "app/core/usage_report.py",
+                      "sha256":  "4481cf36469cdba04c52b41baa83bae42406b8b0d33c3d8bc48f58bf71d4374c"
+                  },
+                  {
+                      "path":  "app/config.py",
+                      "sha256":  "22f8b3066099e57fccd6a40ecba08f05380decee702e7aff219cd6d395037cf9"
+                  },
+                  {
+                      "path":  "app/admin/router.py",
+                      "sha256":  "6b1db97d6e8998f78840835895818306fb14bdd3954ad98d1c898eccfef75f08"
+                  },
+                  {
+                      "path":  "app/main.py",
+                      "sha256":  "16c8ae895761fcb5779393e1708f3be48c2f01c97545d9aba9d3484e960b1e61"
+                  },
+                  {
+                      "path":  "tests/test_usage_report.py",
+                      "sha256":  "9c41758b5a6d8a871a17a6d78c8d2b37aba441fc365a7ad0e403e3289ed133b6"
+                  }
+              ]
+}

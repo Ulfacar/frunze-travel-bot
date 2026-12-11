@@ -1339,6 +1339,15 @@ FEATURE_FLAGS = {
         "note": lambda: ("" if settings.ops_alert_chat_ids
                          else "⚠️ Пустой OPS_ALERT_CHAT_IDS — сообщать некому."),
     },
+    "usage_report_enabled": {
+        "title": "Еженедельный отчёт об использовании CRM",
+        "desc": ("По понедельникам с 09:00 до 12:00 по Бишкеку только владельцу: "
+                 "сообщения из панели, выполненные людьми задачи, просрочка, услуги, "
+                 "платежи и исходы. Сравнение с предыдущими 7 днями."),
+        "default": lambda: settings.usage_report_enabled,
+        "note": lambda: ("" if settings.ops_alert_chat_ids and str(settings.ops_alert_chat_ids[0]).strip()
+                         else "⚠️ Не задан первый OPS_ALERT_CHAT_IDS — владелец не указан."),
+    },
     "bitrix_stage_dialog_started_enabled": {
         "title": "Уводить карточку из «Нового лида», как только начали работать",
         "desc": ("Бот двигал стадию только по полной квалификации — направление, даты и "
