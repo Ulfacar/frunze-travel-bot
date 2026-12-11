@@ -50,6 +50,13 @@ echo "== было: $PREV ($(git log --oneline -1 --format=%s))"
 cp prod.env "$BACKUP_DIR/prod.env.before-deploy-$(date +%Y%m%d_%H%M)"
 
 git fetch -q origin "$BRANCH"
+TARGET=$(git rev-parse "origin/$BRANCH")
+# Первый выкат гейта: в текущем checkout файла ещё нет, читаем его из целевого коммита.
+if [ -f "$APP_DIR/scripts/ci/deploy_gate.sh" ]; then
+    bash "$APP_DIR/scripts/ci/deploy_gate.sh" "$TARGET" || exit 1
+else
+    git show "$TARGET:scripts/ci/deploy_gate.sh" | bash -s -- "$TARGET" || exit 1
+fi
 git checkout -q -B "$BRANCH" "origin/$BRANCH"
 NEW=$(git rev-parse HEAD)
 echo "== стало: $NEW ($(git log --oneline -1 --format=%s))"

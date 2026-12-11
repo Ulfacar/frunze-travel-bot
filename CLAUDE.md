@@ -201,6 +201,20 @@ git push prod <branch>
 /root/frunze-travel/scripts/rollback_prod.sh [commit]   # откат, если поломка логическая
 ```
 
+Перед checkout `deploy_prod.sh` вызывает `scripts/ci/deploy_gate.sh`: нужны успешные
+`full` **и** `pg` (DONE, rc=0) для целевого коммита; `ui` не обязателен. Запуск с ноутбука:
+`scripts/ci/vps.sh full <ref>` и `scripts/ci/vps.sh pg <ref>`.
+Допускается проверенный предок среди 30 first-parent предков, если diff до цели содержит
+только `ai/`, `docs/` или файлы `*.md` **в корне репозитория**. Всё, что COPY/ADD
+из Dockerfile целевого коммита включает в образ (файл или содержимое каталога),
+никогда не считается документацией для этого shortcut, включая визовую базу в `docs/`.
+Гейт печатает блокирующий путь; при ошибке чтения/разбора Dockerfile shortcut запрещён.
+Проверка требует Python 3; динамические источники, glob, heredoc и ONBUILD закрывают
+shortcut. `COPY/ADD --from=...` не читает локальный контекст и пропускается.
+При разрешении гейт печатает SHA использованного коммита.
+Обход: `DEPLOY_SKIP_CI_GATE=1 DEPLOY_SKIP_REASON='причина'` перед командой деплоя;
+причина обязательна, UTC/SHA/причина дописываются в `/root/backups/deploy-gate.log`.
+
 `deploy_prod.sh` сам бэкапит prod.env, ждёт `/health` и **откатывается**, если приложение
 не поднялось. Три ловушки, зашитые в скрипт и стоившие нам инцидентов:
 1. `docker compose` без `--env-file prod.env` → `MANAGERS` пустой, логины менеджеров в

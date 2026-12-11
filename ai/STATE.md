@@ -1,3 +1,13 @@
+# 11.12.2026 — CI-гейт деплоя, локальный diff для Claude Opus
+- Task: `ai/tasks/2026-12-11-deploy-ci-gate.md`; handoff: `ai/handoffs/2026-12-11-1625-deploy-gate-f1.md`.
+- Ветка `feat/owner-answers-2026-11-05`, UNCOMMITTED поверх `9b1fe0c`: full + pg до checkout,
+  docs-only от проверенного предка (30 first-parent), override с причиной и журналом, bootstrap через git show.
+- F1 от Claude Opus (FIX_REQUIRED) исправлен: `*.md` только в корне; COPY/ADD inputs из Dockerfile TARGET
+  блокируют docs-only с указанием пути; ошибка чтения/разбора закрывает shortcut.
+- 58 точечных тестов PASS (70.02s, Windows Git Bash, basetemp в системном Temp), bash -n PASS.
+  PARTIALLY_READY: следующий шаг — повторное ревью Claude Opus, его результат пока UNKNOWN.
+- Production, SSH и коммиты builder не выполнял; прежние рабочие направления ниже сохранены.
+
 # 11.12.2026 день — касания: новое заменяет прежнее (ветка, тумблер OFF); уборка VPS; раннер CI
 - `7310544`+`d248d19`: тумблер `touch_supersede_enabled` (OFF, кнопка в админке). Прод 11.12: 921 открытая задача на 511 клиентов,
   у 252 по 2–4 касания разом. Новое касание отменяет прежнее (actor `system:touch_superseded`), нумерация не сбивается;
