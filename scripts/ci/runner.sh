@@ -106,7 +106,7 @@ job() {
     full)
       capped 9000 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network none --cpus 3 \
         --memory 3g --memory-swap 3g --pids-limit 512 -v "$dir:/app" -w /app \
-        -e PYTHONDONTWRITEBYTECODE=1 --entrypoint nice "$IMAGE" -n 10 \
+        -e PYTHONDONTWRITEBYTECODE=1 -e FRUNZE_CI=1 --entrypoint nice "$IMAGE" -n 10 \
         python -m pytest tests -q -p no:cacheprovider -n 3 && RC=0 || RC=$?
       ;;
     pg)
@@ -124,7 +124,7 @@ job() {
       [ ${#files[@]} -gt 0 ] || { echo "нет PG-тестов" > "$OUT/log.txt"; RC=5; return; }
       capped 1800 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network "container:$PGID" \
         --cpus 2 --memory 2g --memory-swap 2g --pids-limit 512 -v "$dir:/app" -w /app \
-        -e PYTHONDONTWRITEBYTECODE=1 \
+        -e PYTHONDONTWRITEBYTECODE=1 -e FRUNZE_CI=1 \
         -e TEST_POSTGRES_DSN=postgresql+asyncpg://postgres:ci@127.0.0.1:5432/ci \
         --entrypoint python "$IMAGE" -m pytest "${files[@]}" -q -p no:cacheprovider -rs \
         && RC=0 || RC=$?
@@ -133,7 +133,7 @@ job() {
       mkdir -p "$OUT/ui" && chmod 777 "$OUT/ui"
       capped 3600 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network none --cpus 2 \
         --memory 2g --memory-swap 2g --pids-limit 1024 --shm-size 512m \
-        -v "$dir:/app:ro" -v "$OUT/ui:/out" -w /app -e PYTHONDONTWRITEBYTECODE=1 \
+        -v "$dir:/app:ro" -v "$OUT/ui:/out" -w /app -e PYTHONDONTWRITEBYTECODE=1 -e FRUNZE_CI=1 \
         -e STAND_ON=reports_money_enabled,contract_print_enabled \
         --entrypoint bash "$UI_IMAGE" -c '
           python -u scripts/onboarding/stand.py 2>&1 | head -c 20000000 > /out/stand.log &

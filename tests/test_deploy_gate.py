@@ -10,9 +10,13 @@ import pytest
 
 
 BASH = shutil.which("bash")
-# Без git тест не проверяет ворота, а падает на окружении (образ CI без git, 11.12.2026).
-pytestmark = pytest.mark.skipif(BASH is None or shutil.which("git") is None,
-                                reason="bash или git отсутствует в PATH")
+# Без git/bash ворота не проверить. Локально — пропуск; в CI (GitHub ставит CI=true,
+# раннер VPS — FRUNZE_CI=1) — ошибка: иначе пропажа git из образа молча выключила бы
+# все тесты ворот, а прогон остался бы зелёным (ревью Codex 11.12.2026).
+_MISSING = [t for t in ("bash", "git") if shutil.which(t) is None]
+if _MISSING and (os.environ.get("CI") or os.environ.get("FRUNZE_CI")):
+    raise RuntimeError(f"в CI нет {', '.join(_MISSING)}: тесты ворот деплоя не могут идти")
+pytestmark = pytest.mark.skipif(bool(_MISSING), reason="bash или git отсутствует в PATH")
 ROOT = Path(__file__).resolve().parents[1]
 GATE = (ROOT / "scripts/ci/deploy_gate.sh").read_text(encoding="utf-8")
 
