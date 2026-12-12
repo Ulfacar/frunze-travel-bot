@@ -74,3 +74,65 @@ def test_tours_card_stays_put():
 def test_repeat_of_same_form_changes_nothing():
     """Повтор с тем же ключом — не новое сообщение: этап не двигается второй раз."""
     assert _run(flag_on=True, sender="manager", repeat=True) == STAGE_NEW_LEAD
+
+
+def test_flag_read_outside_open_session():
+    """Ревью Codex 12.12: внутри транзакции с advisory-блокировкой второе соединение из
+    пула не брать — тумблер читается до открытия сессии add_message_once."""
+    from app.core import flags
+    from app.integrations.crm import db
+    from app.integrations.panel import store as st
+
+    open_sessions = {"n": 0}
+    seen = []
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite://")
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(db.Base.metadata.create_all)
+            real = async_sessionmaker(engine, expire_on_commit=False)
+
+            class _Tracked:
+                def __init__(self):
+                    self._s = real()
+
+                async def __aenter__(self):
+                    open_sessions["n"] += 1
+                    return await self._s.__aenter__()
+
+                async def __aexit__(self, *a):
+                    open_sessions["n"] -= 1
+                    return await self._s.__aexit__(*a)
+
+            store = st.PostgresConversationStore(real)
+            await store.add_message(UID, "client", "нужна виза", channel="whatsapp", bot_id="getvisa")
+            await store.update_meta(UID, funnel="visa", stage=STAGE_NEW_LEAD)
+            store._sm = lambda: _Tracked
+            orig = flags.get_flag
+
+            async def spy(*a, **k):
+                seen.append(open_sessions["n"])
+                return True
+
+            flags.get_flag = spy
+            try:
+                await store.add_message_once(UID, "manager", "Здравствуйте!",
+                                             idempotency_key="panel-send:k2", status="pending")
+            finally:
+                flags.get_flag = orig
+            store._sm = lambda: real
+            return (await store.get(UID)).stage
+        finally:
+            await engine.dispose()
+
+    from app.config import settings
+    old = settings.auto_stage_funnels
+    settings.auto_stage_funnels = ["visa"]
+    try:
+        stage = asyncio.run(scenario())
+    finally:
+        settings.auto_stage_funnels = old
+        flags.reset()
+    assert seen == [0]
+    assert stage == STAGE_IN_WORK

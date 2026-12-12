@@ -109,11 +109,24 @@ _AUTO_OUTCOMES = {"in_progress", "office", "manager"}
 _MANUAL_OUTCOMES = {"won", "lost"}
 
 
-async def _maybe_advance_stage(conv) -> None:
+async def _auto_stage_flag() -> bool:
+    """Тумблер авто-стадии; сбой чтения = выключен (сообщение важнее стадии)."""
+    from app.config import settings
+    try:
+        from app.core import flags
+        return bool(await flags.get_flag("auto_stage_on_manager_reply_enabled",
+                                         settings.auto_stage_on_manager_reply_enabled))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _maybe_advance_stage(conv, *, flag_on: bool | None = None) -> None:
     """«Новый лид» → «В работе», если тумблер включён. Сбой НЕ роняет сообщение.
 
     Запись сообщения клиента важнее перевода стадии: если флаг не прочитался (база
     недоступна), лучше оставить стадию как есть, чем потерять реплику.
+    `flag_on` — уже прочитанный тумблер: внутри транзакции с advisory-блокировкой
+    (add_message_once) второе соединение из пула брать нельзя (ревью Codex 12.12).
     """
     from app.config import settings
     from app.core.lead_stage import stage_after_manager_message
@@ -123,12 +136,7 @@ async def _maybe_advance_stage(conv) -> None:
                                          settings.auto_stage_funnels)
     if target is None:
         return
-    try:
-        from app.core import flags
-        on = await flags.get_flag("auto_stage_on_manager_reply_enabled",
-                                  settings.auto_stage_on_manager_reply_enabled)
-    except Exception:  # noqa: BLE001 — стадия не стоит потерянного сообщения
-        return
+    on = flag_on if flag_on is not None else await _auto_stage_flag()
     if on:
         conv.stage = target
 
@@ -662,6 +670,8 @@ class PostgresConversationStore:
         from app.integrations.crm.db import ConvMessage
         if not idempotency_key:
             raise ValueError("idempotency_key required")
+        # Тумблер — ДО транзакции: внутри неё уже занято соединение и advisory-блокировка.
+        stage_flag = await _auto_stage_flag() if sender == "manager" else False
         async with self._sm()() as session:
             if session.bind.dialect.name == "postgresql":
                 await session.execute(sql("SELECT pg_advisory_xact_lock(hashtext(:k))"),
@@ -681,7 +691,7 @@ class PostgresConversationStore:
             # тоже переводит «Новый лид» → «В работе». Без этого с 02.12 стадию двигали
             # только реплики из WhatsApp (симуляция 12.12: 157 случаев).
             if sender == "manager":
-                await _maybe_advance_stage(conv)
+                await _maybe_advance_stage(conv, flag_on=stage_flag)
             conv.last_text = text
             conv.last_sender = sender
             conv.last_message_at = _now()
