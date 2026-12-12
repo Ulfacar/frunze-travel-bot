@@ -677,6 +677,11 @@ class PostgresConversationStore:
             conv.archived = False
             if sender != "client":
                 conv.reply_alert_at = None
+            # Как в add_message: ответ менеджера из панели (panel_send_once, ON с 02.12)
+            # тоже переводит «Новый лид» → «В работе». Без этого с 02.12 стадию двигали
+            # только реплики из WhatsApp (симуляция 12.12: 157 случаев).
+            if sender == "manager":
+                await _maybe_advance_stage(conv)
             conv.last_text = text
             conv.last_sender = sender
             conv.last_message_at = _now()
