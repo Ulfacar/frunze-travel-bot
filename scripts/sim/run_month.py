@@ -646,7 +646,8 @@ class World:
                                           CalendarTask.scheduled_date, func.count(),
                                           func.string_agg(CalendarTask.created_by, ",") if H.DB_URL
                                           else func.group_concat(CalendarTask.created_by)).where(
-                CalendarTask.status == "planned").group_by(
+                # Задачи без клиента (user_id='') — личные дела разных менеджеров, не дубль.
+                CalendarTask.status == "planned", CalendarTask.user_id != "").group_by(
                 CalendarTask.user_id, CalendarTask.kind, CalendarTask.scheduled_date).having(
                 func.count() > 1))).all()
             by_status = dict((await s.execute(select(CalendarTask.status, func.count()).group_by(
