@@ -25,3 +25,5 @@ Text context/
 # git, и в облако (аудит 12.11.2026).
 new-logins-*.json
 prod.env.bak-*
+
+sim-out/

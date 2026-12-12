@@ -64,7 +64,9 @@ def _allowed_name(host: str) -> bool:
 
 
 def _guard_getaddrinfo(host, *a, **k):
-    h = str(host) if host is not None else ""
+    # httpcore отдаёт имя байтами: str(b"x") == "b'x'" не совпадёт с белым списком
+    h = host.decode("ascii", "replace") if isinstance(host, (bytes, bytearray)) else (
+        str(host) if host is not None else "")
     if host is None or _is_local(h):
         return _real_getaddrinfo(host, *a, **k)
     if not _allowed_name(h):
@@ -240,6 +242,11 @@ async def _fake_wappi_file(self, *a, **k):
 _real_send_to_client = outbound.send_to_client
 wappi.WappiAdapter.send = _fake_wappi_send
 wappi.WappiAdapter.send_file = _fake_wappi_file
+# Токен Wappi обнулён ради безопасности, но для панели канал «настроен», как на проде:
+# иначе отправка из панели (panel_send_once ON) отказывает «WhatsApp не настроен» (12.12).
+# Сама отправка всё равно идёт в OUTBOX подменённым WappiAdapter.send.
+import app.admin.router as _ar  # noqa: E402
+_ar._whatsapp_unconfigured = lambda conv: False
 try:
     from app.channels import telegram as _tg
 

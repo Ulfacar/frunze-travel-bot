@@ -335,12 +335,26 @@ class World:
         lines = MANAGER_LINES_VISA if c.funnel == "visa" else MANAGER_LINES_TOURS
         text = lines[min(c.sent - 1, len(lines) - 1)].format(m=a.login.capitalize())
         before = len(H.OUTBOX)
-        r = await a.req("POST", f"/admin/conversation/{c.uid}/send", data={"text": text})
+        # Как браузер: форма несёт скрытый send_key (защита от двойной отправки, на проде ON).
+        page = await a.req("GET", f"/admin/conversation/{c.uid}")
+        km = re.search(r'name="send_key" value="([^"]*)"', getattr(page, "text", "") or "")
+        data = {"text": text}
+        if km and km.group(1):
+            data["send_key"] = km.group(1)
+        r = await a.req("POST", f"/admin/conversation/{c.uid}/send", data=data)
         sent = [o for o in H.OUTBOX[before:] if c.phone in o["chat"]]
         if not sent:
-            L.bad("manager_send", f"{a.login} {c.uid}: ответ менеджера не ушёл ({getattr(r, 'status_code', None)})")
+            L.bad("manager_send", f"{a.login} {c.uid}: ответ менеджера не ушёл ({getattr(r, 'status_code', None)}, "
+                                  f"исход {r.headers.get('X-Action-Outcome') if r is not None else None}, "
+                                  f"send_key={'есть' if 'send_key' in data else 'нет'})")
             return
         L.ok("manager_send")
+        # Повтор той же формы (двойной клик / сеть моргнула) не должен отправить второй раз.
+        if "send_key" in data:
+            before2 = len(H.OUTBOX)
+            await a.req("POST", f"/admin/conversation/{c.uid}/send", data=data)
+            dup = [o for o in H.OUTBOX[before2:] if c.phone in o["chat"]]
+            (L.bad("send_once", f"{c.uid}: повтор формы отправил ещё {len(dup)}") if dup else L.ok("send_once"))
         await self.ack(sent)
         if c.first_manager_reply is None:
             c.first_manager_reply = now
@@ -408,10 +422,64 @@ class World:
             L.bad("outcome", f"{c.uid}: {data} → {getattr(r, 'status_code', None)}, в базе "
                              f"{getattr(conv, 'outcome', None)!r}")
         if c.fate == "won":
-            for p in (f"/admin/conversation/{c.uid}/contract", f"/admin/conversation/{c.uid}/preliminary"):
-                r = await a.req("GET", p)
-                if r is not None and r.status_code in (200, 404):
-                    L.ok("contract_pages")
+            await self.sell(a, c, now)
+
+    async def sell(self, a: Actor, c: Client, now):
+        """Продажа без Битрикса: договор из формы → дело → предоплата → печать (12.12)."""
+        import html as _html
+        import secrets as _sec
+        r = await a.req("GET", f"/admin/conversation/{c.uid}/contract")
+        if r is None or r.status_code != 200:
+            L.bad("contract_form", f"{a.login} {c.uid} → {getattr(r, 'status_code', None)}")
+            return
+        page = r.text
+        hidden = {m.group(1): _html.unescape(m.group(2)) for m in re.finditer(
+            r'<input type="hidden" name="([a-z_]+)" value="([^"]*)"', page)}
+        sel = re.search(r'name="product_id".*?</select>', page, re.S)
+        opts = re.findall(r'<option value="(\d+)"', sel.group(0)) if sel else []
+        if not opts:
+            L.bad("contract_form", f"{c.uid}: в форме нет продуктов")
+            return
+        amount = "250.00" if c.funnel == "visa" else "1480.00"
+        data = dict(hidden, product_id=opts[0], reference=f"SIM-{c.n:05d}",
+                    signed_at=now.astimezone(BISHKEK).strftime("%Y-%m-%dT%H:%M"),
+                    amount=amount, currency="USD", amount_unknown_reason="", confirmed="yes")
+        r = await a.req("POST", f"/admin/conversation/{c.uid}/contract", data=data)
+        loc = (r.headers.get("location", "") if r is not None else "") + (r.text[:4000] if r is not None else "")
+        m = re.search(r"/admin/case/(\d+)", loc)
+        if r is None or r.status_code not in (200, 303) or not m:
+            L.bad("contract_save", f"{a.login} {c.uid} → {getattr(r, 'status_code', None)}: "
+                                   f"{re.sub(r'<[^>]+>', ' ', getattr(r, 'text', ''))[:200]}")
+            return
+        L.ok("contract_save")
+        case_id = m.group(1)
+        prepay = "100.00" if c.funnel == "visa" else "592.00"
+        key = _sec.token_hex(16)
+        outcomes = []
+        for attempt in range(2):                     # повтор с тем же ключом = одна оплата
+            r = await a.req("POST", f"/admin/case/{case_id}/money/payment",
+                            data={"amount": prepay, "currency": "USD", "idempotency_key": key})
+            outcomes.append(r.headers.get("X-Action-Outcome") if r is not None else None)
+        # HTTP 200 бывает и у invalid/denied/off (ревью Codex): смотрим исход приложения.
+        ok = outcomes[0] == "recorded" and outcomes[1] in ("recorded", "duplicate", "already")
+        if not ok:
+            L.counts["payment_outcomes:" + ",".join(map(str, outcomes))] += 1
+        (L.ok("payment") if ok else L.bad("payment", f"{c.uid} case {case_id} → {getattr(r, 'status_code', None)}"))
+        from sqlalchemy import select, func
+        from app.integrations.crm.db import get_sessionmaker
+        try:
+            from app.domain.models import ServicePayment as _P
+            async with get_sessionmaker()() as s:
+                n = (await s.execute(select(func.count()).select_from(_P).where(
+                    _P.case_id == int(case_id), _P.kind == "payment"))).scalar()
+            (L.ok("payment_once") if n == 1 else L.bad("payment_once", f"case {case_id}: оплат {n} после повтора"))
+        except Exception as e:  # noqa: BLE001 — модель могла называться иначе: не валим прогон
+            L.counts["payment_count_unknown"] += 1
+            L.bad("payment_model", f"{type(e).__name__}: {str(e)[:120]}")
+        for p in (f"/admin/case/{case_id}", f"/admin/case/{case_id}/contract/print"):
+            r = await a.req("GET", p)
+            (L.ok("case_pages") if r is not None and r.status_code == 200
+             else L.bad("case_pages", f"{p} → {getattr(r, 'status_code', None)}"))
 
     async def do_tasks(self, a: Actor, now):
         """Утром менеджер закрывает свои задачи на сегодня и раньше (часть — переносит)."""
@@ -673,6 +741,25 @@ async def run(args):
         await flags.set_flag(k, True)
     for k in H.PROD_FLAGS_OFF:
         await flags.set_flag(k, False)
+    # Тумблеры прода на сегодня (key=value из SELECT), кроме сознательно выключенных стендом.
+    pf = os.environ.get("SIM_PROD_FLAGS_FILE")
+    if pf:
+        for line in open(pf, encoding="utf-8"):
+            k, _, v = line.strip().partition("=")
+            if "_enabled" in k and k not in H.PROD_FLAGS_OFF and v in ("true", "false"):
+                await flags.set_flag(k, v == "true")
+    for k in [x.strip() for x in os.environ.get("SIM_EXTRA_FLAGS", "").split(",") if x.strip()]:
+        await flags.set_flag(k, True)
+    # Продукты для договоров (как на стенде): без них форма договора пустая.
+    import app.domain.service_cases as domain
+    from app.domain.service_authz import SYSTEM_ACTOR
+    async with crm_db.get_sessionmaker()() as session:
+        for code, name, direction in (("visa_usa", "Виза США", "visa"), ("tour_turkey", "Тур Турция", "tours")):
+            product = await domain.create_product(session, code=code, name=name,
+                                                  direction=direction, by=SYSTEM_ACTOR)
+            await domain.publish_version(session, product.id, domain.TOUR_STAGES,
+                                         domain.TOUR_TRANSITIONS, "system", by=SYSTEM_ACTOR)
+        await session.commit()
 
     rng = random.Random(args.seed)
     start = date.fromisoformat(args.start)

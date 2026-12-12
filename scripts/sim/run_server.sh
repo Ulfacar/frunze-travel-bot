@@ -11,6 +11,7 @@ ROOT=/root/frunze-sim
 SRC=${SIM_SRC:-$ROOT/src}   # SIM_SRC — каталог с правкой app/ поверх образа прода
 OUT=$ROOT/out-$MODE-$(date -u +%Y%m%d-%H%M)
 mkdir -p "$OUT" && chmod a+rwx "$OUT"
+cp "$ROOT/prod_flags.txt" "$OUT/prod_flags.txt" || { echo "нет $ROOT/prod_flags.txt — снимок тумблеров прода обязателен"; exit 2; }
 
 cleanup() { docker rm -f sim-app sim-db >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -37,6 +38,7 @@ docker run --rm --name sim-app --network frunze-sim --cpus 1.5 --memory 2g \
   -v "$SRC":/sim:ro -v "$OUT":/out -w /sim "${ENVF[@]}" "${EXTRA[@]}" \
   -e SIM_DATABASE_URL=postgresql+asyncpg://sim:sim@sim-db:5432/sim \
   -e PYTHONDONTWRITEBYTECODE=1 -e SIM_EXTRA_FLAGS="${SIM_EXTRA_FLAGS:-}" \
+  -e SIM_PROD_FLAGS_FILE=/out/prod_flags.txt \
   frunze-sim:latest nice -n 10 python scripts/sim/run_month.py --days "$DAYS" --out /out \
   > "$OUT/stdout.txt" 2> "$OUT/stderr.txt" || echo "EXIT=$?" >> "$OUT/stdout.txt"
 echo "$OUT"
