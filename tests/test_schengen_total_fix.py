@@ -52,3 +52,17 @@ def test_flag_off_or_other_funnel_untouched():
     assert _v(text, on=False)[0] == text.strip()
     assert "плюс консульский" in _v(text, funnel="tours")[0]
     assert "schengen_double_fee_stripped" not in _v(text, profile="kg_entry")[1]
+
+
+def test_review_cases_codex():
+    """Ревью Codex 12.12: не съедать продолжение, не трогать чужие платежи, не ломать скобки."""
+    out, _ = _v(PRICE + "Итого 220€ плюс консульский сбор отдельно; точную сумму подтвердит менеджер.")
+    assert out.endswith("Итого 220€; точную сумму подтвердит менеджер.")
+    text = PRICE + "Итого 220€ плюс отдельные платежи за перевод документов."
+    assert _v(text)[0] == text.strip()
+    text = PRICE + "Итого 220€ плюс консульский сбор (90€) оплачивается отдельно."
+    assert _v(text)[0] == text.strip()
+    out, _ = _v(PRICE + "Итого 220€, плюс консульский сбор оплачивается отдельно.")
+    assert out.endswith("Итого 220€.")
+    out, _ = _v(PRICE + "Итого 220€ плюс консульский сбор оплачиваете отдельно в консульстве.\nДальше")
+    assert "Итого 220€.\nДальше" in out
