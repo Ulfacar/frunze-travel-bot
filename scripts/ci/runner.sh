@@ -32,6 +32,7 @@ finalize() {
   [ -n "$RUN" ] || return 0
   [ -n "$RC" ] || RC=$code; [ "$RC" != 0 ] || [ $code = 0 ] || RC=$code
   stop_child
+  rm -rf "$OUT/pgcfg" 2>/dev/null || true      # пароль CI-базы не остаётся при обрыве
   # Итог фиксируется ДО уборки: зависшая уборка не оставит прогон без rc.
   echo "EXIT $RC" >> "$OUT/log.txt"
   echo "$RC" > "$OUT/rc"; date -u +%FT%TZ > "$OUT/finished"
@@ -110,24 +111,53 @@ job() {
         python -m pytest tests -q -p no:cacheprovider -n 3 && RC=0 || RC=$?
       ;;
     pg)
+      # Один изолированный PG16 на loopback контейнера, порт 55971: так его принимают и
+      # тесты с TEST_POSTGRES_DSN, и модули *_postgres.py (FRUNZE_LOCAL_PG_CONNECTION —
+      # они требуют 127.0.0.1:55971, роль local_rehearsal с CREATEDB, базу postgres).
+      local pw; pw=$(openssl rand -hex 32)
       PGID=$(timeout -k 30 120 docker run -d --log-driver none --no-healthcheck --name "ci-$RUN-db" --network none --cpus 1 \
-        --memory 512m --memory-swap 512m --pids-limit 256 \
-        --tmpfs /var/lib/postgresql/data:size=512m \
-        -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci postgres:16)
+        --memory 1536m --memory-swap 1536m --pids-limit 256 \
+        --tmpfs /var/lib/postgresql/data:size=1g \
+        -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=ci -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
+        -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 postgres:16 \
+        postgres -p 55971 -c listen_addresses=127.0.0.1 -c shared_buffers=128MB -c autovacuum=off)
       local ready=0
       for _ in $(seq 60); do
-        timeout -k 5 10 docker exec "$PGID" pg_isready -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
+        timeout -k 5 10 docker exec "$PGID" pg_isready -h 127.0.0.1 -p 55971 -U postgres >/dev/null 2>&1 && { ready=1; break; }; sleep 1
       done
       [ $ready = 1 ] || { echo "postgres не поднялся" > "$OUT/log.txt"; RC=4; return; }
-      local files
-      mapfile -t files < <(cd "$dir" && grep -rl --include='*.py' TEST_POSTGRES_DSN tests | sort)
-      [ ${#files[@]} -gt 0 ] || { echo "нет PG-тестов" > "$OUT/log.txt"; RC=5; return; }
-      capped 1800 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network "container:$PGID" \
-        --cpus 2 --memory 2g --memory-swap 2g --pids-limit 512 -v "$dir:/app" -w /app \
+      timeout -k 5 30 docker exec -e PGPASSWORD="$pw" "$PGID" psql -h 127.0.0.1 -p 55971 -U postgres -qc \
+        "CREATE ROLE local_rehearsal LOGIN CREATEDB NOSUPERUSER NOCREATEROLE PASSWORD '$pw'" >/dev/null \
+        || { echo "роль local_rehearsal не создана" > "$OUT/log.txt"; RC=4; return; }
+      mkdir -p "$OUT/pgcfg"
+      printf '{"host":"127.0.0.1","port":55971,"user":"local_rehearsal","password":"%s","database":"postgres"}' \
+        "$pw" > "$OUT/pgcfg/c.json"
+      # Тесты восстановления пишут копии рядом с файлом подключения и в runs/.
+      chmod 1777 "$OUT/pgcfg"; chmod 644 "$OUT/pgcfg/c.json"
+      # Тесты с TEST_POSTGRES_DSN делят базу ci (миграции вверх/вниз, drop таблиц) —
+      # их только последовательно; модули *_postgres.py создают свои базы — в 3 потока.
+      local legacy rehearsal
+      mapfile -t legacy < <(cd "$dir" && grep -rl --include='*.py' TEST_POSTGRES_DSN tests \
+        | grep -v 'postgres[^/]*\.py$' | sort)
+      mapfile -t rehearsal < <(cd "$dir" && ls tests/test_*postgres*.py | sort)
+      [ ${#legacy[@]} -gt 0 ] && [ ${#rehearsal[@]} -gt 0 ] \
+        || { echo "нет PG-тестов" > "$OUT/log.txt"; RC=5; return; }
+      capped 7200 docker run --rm --log-driver none --no-healthcheck --name "ci-$RUN" --network "container:$PGID" \
+        --cpus 3 --memory 3g --memory-swap 3g --pids-limit 512 -v "$dir:/app" -v "$OUT/pgcfg:/pgcfg" --tmpfs /app/runs:size=512m,mode=1777 -w /app \
         -e PYTHONDONTWRITEBYTECODE=1 -e FRUNZE_CI=1 \
-        -e TEST_POSTGRES_DSN=postgresql+asyncpg://postgres:ci@127.0.0.1:5432/ci \
-        --entrypoint python "$IMAGE" -m pytest "${files[@]}" -q -p no:cacheprovider -rs \
+        -e TEST_POSTGRES_DSN="postgresql+asyncpg://postgres:$pw@127.0.0.1:55971/ci" \
+        -e FRUNZE_LOCAL_PG_CONNECTION=/pgcfg/c.json \
+        --entrypoint nice "$IMAGE" -n 10 bash -c \
+          'n=$1; shift; a=("${@:1:n}"); b=("${@:n+1}")
+           python -m pytest "${a[@]}" -q -p no:cacheprovider -rfEs; r1=$?
+           python -m pytest "${b[@]}" -q -p no:cacheprovider -n 3 -rfEs; r2=$?
+           [ $r1 = 0 ] && [ $r2 = 0 ]' pg "${#legacy[@]}" "${legacy[@]}" "${rehearsal[@]}" \
         && RC=0 || RC=$?
+      rm -rf "$OUT/pgcfg"
+      # Пропуск «база не настроена» = PG не проверен: прогон красный, а не зелёный со skip.
+      if [ "$RC" = 0 ] && grep -qE "runtime not configured|POSTGRESQL VALIDATION SKIPPED|Нет TEST_POSTGRES_DSN" "$OUT/log.txt"; then
+        echo "PG-тесты пропущены: база не подключилась" >> "$OUT/log.txt"; RC=6
+      fi
       ;;
     ui)
       mkdir -p "$OUT/ui" && chmod 777 "$OUT/ui"
