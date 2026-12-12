@@ -66,3 +66,10 @@ def test_review_cases_codex():
     assert out.endswith("Итого 220€.")
     out, _ = _v(PRICE + "Итого 220€ плюс консульский сбор оплачиваете отдельно в консульстве.\nДальше")
     assert "Итого 220€.\nДальше" in out
+
+
+def test_single_newline_is_not_sentence_end():
+    text = PRICE + "Итого 220€ плюс отдельные платежи\nза перевод документов."
+    assert _v(text)[0] == text.strip()
+    out, _ = _v(PRICE + "Итого 220€ плюс консульский сбор\n\nТочную сумму подтвердит менеджер.")
+    assert "Итого 220€\n\nТочную сумму" in out
