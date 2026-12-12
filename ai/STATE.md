@@ -1,3 +1,18 @@
+# 12.12.2026 вечер — симуляция «работает ли для бизнеса» и починки по ней (Opus + Codex)
+- Отчёт: `docs/sim/2026-12-12-business-readiness.md` (вердикт по блокам + «Сделано вечером 12.12»).
+- **Прод на `f8e7e48`** (ветка `deploy/f8e7e48` в bare-репо = коммит ветки feat/…): авто-этап из панели.
+  Гейт full+pg зелёный; в боевом контейнере проверено greeting → qualification. Codex APPROVE.
+- Прод-данные: чистка касаний (750 отменено, бэкап `/root/backups/cleanup-touches-20261212-165524-244238a0.json`,
+  откат `--restore`); опубликованы процессы США v2/Китай/Корея/Япония/Италия (бэкап
+  `/root/backups/workflows-before-publish-20261212-165858.sql`).
+- Тумблеры ВКЛ 12.12: `touch_supersede_enabled`, `usage_report_enabled`, `touch_hygiene_enabled`.
+- `1bc985d` (Шенген «220€ плюс сбор», тумблер `schengen_total_fix_enabled` OFF) — НЕ выкачен; гейт
+  full/pg `1bc985d` поставлен 17:09 UTC. Дальше: зелёный гейт → `deploy_prod.sh feat/owner-answers-2026-11-05`
+  → включать тумблер решением Алана.
+- Ждут владельца: «вторая попытка бесплатно» (какие страны), текст про рабочие визы, часы офиса,
+  формулировка Шенгена; въездная воронка (23 этапа Марселя не подключены к скрипту публикации);
+  оплата Wappi (входящих нет с 07.12).
+
 # 11.12.2026 — weekly CRM usage report, working tree for Claude Opus
 - Task: `ai/tasks/2026-12-11-usage-report.md`; handoff: `ai/handoffs/2026-12-11-1715-usage-report.md`.
 - Branch `feat/owner-answers-2026-11-05`, UNCOMMITTED; initial base `2372e4f`, HEAD observed
