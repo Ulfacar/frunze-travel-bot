@@ -353,6 +353,24 @@ def _apply_entry_profile(text: str, *, allowed_claims: frozenset[str],
     return clean.strip(), violations
 
 
+# Шенген: «220€ плюс консульский сбор / консульские платежи / отдельные платежи» — сбор
+# уже внутри 220€ (100€ + 90€ + 30€, `app/core/visa_pricing.py`). Срезаем только хвост
+# после «220€» до конца фразы; «плюс возможные расходы по кейсу» не трогаем.
+_SCHENGEN_DOUBLE_FEE = re.compile(
+    r"(?<!\d)(220\s*(?:€|евро))\s*(?:плюс|\+)\s*"
+    r"(?:консульск\w*|отдельн\w*\s+платеж\w*)[^.!?\n)]*",
+    re.IGNORECASE)
+_SCHENGEN_FEE_90 = re.compile(r"(?<!\d)90\s*(?:€|евро)", re.IGNORECASE)
+
+
+def _fix_schengen_total(text: str) -> tuple[str, bool]:
+    """Убрать «плюс консульский сбор» после итога 220€, если в ответе прайс Шенгена (90€)."""
+    if not _SCHENGEN_FEE_90.search(text):
+        return text, False
+    fixed = _SCHENGEN_DOUBLE_FEE.sub(r"\1", text)
+    return fixed, fixed != text
+
+
 def validate_reply(text: str, funnel: str | None,
                    *, shield_service_notes: bool = False,
                    profile: str | None = None,
@@ -360,6 +378,7 @@ def validate_reply(text: str, funnel: str | None,
                    consent_given: bool = False,
                    quoted_periods: frozenset[tuple[int, str]] = frozenset(),
                    outbound_isolated: bool = False,
+                   fix_schengen_total: bool = False,
                    ) -> tuple[str, list[str]]:
     """Вернуть (очищенный_текст, список_нарушений).
 
@@ -397,6 +416,12 @@ def validate_reply(text: str, funnel: str | None,
     clean, url_stripped = _strip_unknown_urls(clean)
     if url_stripped:
         violations.append("invented_url_stripped")
+
+    # Флаг `schengen_total_fix_enabled`: только визовая воронка без профиля въезда.
+    if fix_schengen_total and funnel == "visa" and profile is None:
+        clean, fixed = _fix_schengen_total(clean)
+        if fixed:
+            violations.append("schengen_double_fee_stripped")
 
     has_price = bool(_PRICE.search(clean))
 

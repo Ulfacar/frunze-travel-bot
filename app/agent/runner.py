@@ -319,7 +319,10 @@ async def run_turn(state: DialogState, user_text: str, spec: FunnelSpec) -> str 
                                           consent_given=consent,
                                           quoted_periods=quoted,
                                           outbound_isolated=await _entry_isolated(
-                                              state, spec))
+                                              state, spec),
+                                          fix_schengen_total=await flags.get_bot_flag(
+                                              "schengen_total_fix_enabled", state.bot_id,
+                                              settings.schengen_total_fix_enabled))
         if violations:
             logger.info("validator (%s): %s", spec.name, ", ".join(violations))
             for v in violations:
