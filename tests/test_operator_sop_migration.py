@@ -9,6 +9,7 @@ from sqlalchemy import create_engine,inspect
 
 from app.domain.models import DomainBase
 from tests.test_knowledge_migration import config
+from tests.test_entry_anchor_migration import metadata_options
 
 PREVIOUS='e6_actual_anchor_events_0042'
 CURRENT='e6_sop_review_evidence_0043'
@@ -21,7 +22,7 @@ def test_empty_roundtrip_metadata_and_nullable_time(config):
             assert 'expected_at' not in {r['name'] for r in inspect(conn).get_columns('entry_deadline_tasks')}
         command.upgrade(config,CURRENT)
         with engine.connect() as conn:
-            assert compare_metadata(MigrationContext.configure(conn,opts={'compare_type':True}),DomainBase.metadata)==[]
+            assert compare_metadata(MigrationContext.configure(conn,opts=metadata_options(include_0043=True)),DomainBase.metadata)==[]
             column=next(r for r in inspect(conn).get_columns('entry_deadline_tasks') if r['name']=='expected_at')
             assert column['nullable'] and column['default'] is None
         command.downgrade(config,PREVIOUS)

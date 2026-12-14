@@ -22,7 +22,7 @@ from starlette.staticfiles import StaticFiles
 from app.config import settings
 
 COOKIE = '__Host-frunze_crm'
-SCHEMA = 'e6_sop_review_evidence_0043'
+SCHEMA = 'inbox_watch_0044'
 NATIVE_MODULES = frozenset({
     'contracts', 'precontract', 'workday', 'kg_actual_dates', 'kg_answers',
     'kg_applicant_history', 'kg_applicant_profiles', 'kg_applications',

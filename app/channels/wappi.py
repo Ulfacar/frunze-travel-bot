@@ -332,6 +332,17 @@ class SendOutcomeUnknown(Exception):
     """Отправка могла состояться: повторять вслепую нельзя."""
 
 
+def wappi_user_id(raw: dict) -> str:
+    """Номер клиента из сырого события Wappi — единое правило для `parse` и inbox.
+
+    Ключ беседы оркестратора — `"{bot_id}:{user_id}"`; inbox сопоставляет событие с
+    беседой по нему же, поэтому правило не должно расходиться (тест на совпадение).
+    """
+    chat_id = str(raw.get("chatId") or raw.get("from") or "")
+    sender = str(raw.get("from") or "")
+    return (sender or chat_id).split("@")[0]
+
+
 class WappiAdapter:
     channel = "whatsapp"
 
@@ -350,8 +361,7 @@ class WappiAdapter:
         if managed is not None:
             return managed
         chat_id = str(raw.get("chatId") or raw.get("from") or "")
-        sender = str(raw.get("from") or "")
-        user_id = (sender or chat_id).split("@")[0]
+        user_id = wappi_user_id(raw)
         body = str(raw.get("body") or "")
 
         referral = extract_ad_referral(raw)

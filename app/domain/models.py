@@ -234,6 +234,7 @@ class InboxEvent(DomainBase):
               unique=True,
               sqlite_where=text("external_event_id <> ''"),
               postgresql_where=text("external_event_id <> ''")),
+        Index("ix_inbox_events_status_received", "status", "received_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -249,6 +250,11 @@ class InboxEvent(DomainBase):
     status: Mapped[str] = mapped_column(String(16), default="received")  # received|processed|skipped
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Сторож входящих Wappi (app/core/wappi_inbox.py, миграция inbox_watch_0044).
+    conv_key: Mapped[str] = mapped_column(String(190), default="", server_default="")
+    error_class: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OutboxJob(DomainBase):

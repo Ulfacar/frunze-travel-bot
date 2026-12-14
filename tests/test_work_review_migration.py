@@ -14,11 +14,17 @@ PREVIOUS='e6_work_process_evidence_0040'
 CURRENT='e6_work_review_events_0041'
 
 
+from tests.test_entry_anchor_migration import INBOX_WATCH_0044_COLUMNS
+
+
 def metadata_options():
     # 0042 adds these tables; this test continues to verify the exact 0041 schema.
     later={'entry_anchor_events','entry_anchor_pins','entry_conditional_evidence','entry_sop_review_evidence'}
     return dict(compare_type=True,include_object=lambda obj,name,kind,reflected,compare_to:
-        not (kind=='table' and name in later or kind=='column' and obj.table.name=='entry_deadline_tasks' and name=='expected_at'))
+        not (kind=='table' and name in later or kind=='column' and obj.table.name=='entry_deadline_tasks' and name=='expected_at'
+             # 0044 (inbox watch) columns and index
+             or kind=='column' and obj.table.name=='inbox_events' and name in INBOX_WATCH_0044_COLUMNS
+             or kind=='index' and name=='ix_inbox_events_status_received'))
 
 
 def test_review_additive_empty_cycle_and_full_metadata(config):

@@ -14,11 +14,21 @@ PREVIOUS = 'e6_work_review_events_0041'
 CURRENT = 'e6_actual_anchor_events_0042'
 
 
-def metadata_options():
-    # 0043 additions are excluded only while comparing the exact 0042 boundary.
-    return dict(compare_type=True,include_object=lambda obj,name,kind,reflected,compare_to:
-        not (kind=='table' and name=='entry_sop_review_evidence' or
-             kind=='column' and obj.table.name=='entry_deadline_tasks' and name=='expected_at'))
+def metadata_options(*, include_0043=False):
+    # Later additions are excluded only while comparing an exact older boundary:
+    # 0043 (SOP review) for the 0042 boundary, 0044 (inbox watch) for both.
+    def later(obj, name, kind):
+        sop = (kind == 'table' and name == 'entry_sop_review_evidence' or
+               kind == 'column' and obj.table.name == 'entry_deadline_tasks' and name == 'expected_at')
+        inbox = (kind == 'column' and obj.table.name == 'inbox_events' and
+                 name in INBOX_WATCH_0044_COLUMNS or
+                 kind == 'index' and name == 'ix_inbox_events_status_received')
+        return (sop and not include_0043) or inbox
+    return dict(compare_type=True, include_object=lambda obj, name, kind, reflected, compare_to:
+        not later(obj, name, kind))
+
+
+INBOX_WATCH_0044_COLUMNS = frozenset({'conv_key', 'error_class', 'dispatched_at', 'alerted_at'})
 
 
 def test_actual_anchor_empty_round_trip_preserves_old_schema_and_matches_metadata(config):

@@ -107,9 +107,14 @@ async def lifespan(app: FastAPI):
     from app.core import sale_check
     scheduler.register("sale_check", sale_check.run)
     scheduler.start()
+    # Сторож входящих Wappi: свой цикл раз в 2 мин (общий планировщик — раз в 5 мин и
+    # последовательно). Сам сверяется с тумблером `wappi_inbox_enabled`; при OFF — no-op.
+    from app.core import wappi_inbox
+    wappi_inbox.start()
     try:
         yield
     finally:
+        await wappi_inbox.stop()
         await scheduler.stop()
 
 
@@ -527,8 +532,34 @@ async def wappi_webhook(request: Request) -> dict:
     if not events:
         events = [payload]
 
+    # Надёжный приём (тумблер `wappi_inbox_enabled`, дефолт OFF): вся пачка клиентских
+    # событий пишется в inbox_events ДО разбора/STT/LLM. Не записалось — 503 и ничего не
+    # обрабатываем. При OFF этот блок пуст и путь ниже прежний.
+    from app.core import wappi_inbox
+    inbox_rows: dict[int, object] | None = None
+    if await wappi_inbox.enabled():
+        from app.core.kg_dialogue import declared as _declared
+        candidates: list[tuple[int, str, dict]] = []
+        for idx, raw in enumerate(events):
+            if not isinstance(raw, dict) or not is_incoming_user_message(raw):
+                continue
+            if is_delivery_status(raw) or (settings.capture_manager_echo and is_outgoing_echo(raw)):
+                continue
+            _orch = _wappi_orchestrators.get(str(raw.get("profile_id", "")))
+            if _orch is None:
+                continue
+            if _declared(_orch.channel, raw.get('chatId') or raw.get('from') or ''):
+                continue  # managed-маршрут: своё хранилище и свой дедуп
+            candidates.append((idx, getattr(_orch.bot, "id", "") or "", raw))
+        try:
+            ids = await wappi_inbox.intake([(bot_id, raw) for _, bot_id, raw in candidates])
+        except wappi_inbox.IntakeError:
+            observ.note_wappi_event("inbox_unavailable")
+            return JSONResponse({"ok": False, "reason": "inbox_unavailable"}, status_code=503)
+        inbox_rows = {idx: row for (idx, _, _), row in zip(candidates, ids)}
+
     handled = 0
-    for raw in events:
+    for idx, raw in enumerate(events):
         if not isinstance(raw, dict):
             continue
 
@@ -588,7 +619,15 @@ async def wappi_webhook(request: Request) -> dict:
 
         from app.core.kg_dialogue import declared
         managed = declared(orchestrator.channel, raw.get('chatId') or raw.get('from') or '')
-        if not managed and _seen_before(str(raw.get("id", ""))):
+        inbox_row = inbox_rows.get(idx) if inbox_rows is not None else None
+        if inbox_rows is not None and not managed:
+            # Дедуп при ON — только уникальный индекс inbox; `_seen_before` не участвует.
+            if inbox_row is wappi_inbox.DUPLICATE:
+                observ.note_wappi_event("duplicate")
+                continue
+            if not wappi_inbox.event_id(raw):
+                observ.note_wappi_event("no_id")
+        elif not managed and _seen_before(str(raw.get("id", ""))):
             observ.note_wappi_event("duplicate")
             continue  # Managed routes use durable per-route identity and body conflict detection.
 
@@ -599,9 +638,13 @@ async def wappi_webhook(request: Request) -> dict:
         try:
             msg = await orchestrator.channel.parse(raw)
             await orchestrator.handle(msg)
-        except BaseException:
+        except BaseException as exc:
             observ.note_wappi_event("error")   # ответ вебхука и проброс — как раньше
+            if inbox_row is not None:
+                await wappi_inbox.finish(inbox_row, "error", type(exc).__name__)
             raise
+        if inbox_row is not None:
+            await wappi_inbox.finish(inbox_row, "dispatched")
         # Managed-маршрут (kg) дедуплицирует сам и в своём хранилище: «handled» тут соврал бы
         # про повторы, поэтому он учитывается отдельно.
         observ.note_wappi_event("managed" if managed else "handled")
