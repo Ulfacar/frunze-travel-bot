@@ -535,7 +535,9 @@ def test_migration_is_additive_empty_and_reversible(tmp_path, monkeypatch):
                   "entry_application_events", "entry_application_references", "entry_document_revisions", "entry_issued_revisions", "entry_applicant_profiles", "entry_applicant_stay_history", "entry_deadline_revisions", "entry_deadline_tasks", "knowledge_decisions", "knowledge_publication_events", "knowledge_publication_units", "entry_document_package_events", "entry_quarantined_files",
                   # 0040–0043 (добавлено 14.10: список отставал от миграций)
                   "entry_anchor_events", "entry_anchor_pins", "entry_conditional_evidence",
-                  "entry_sop_review_evidence", "entry_work_review_events"}
+                  "entry_sop_review_evidence", "entry_work_review_events",
+                  # 0045: новая CRM продаж
+                  "sales_requests", "sales_staff", "sales_request_events", "sales_sequences"}
     engine = create_engine(url)
     try:
         command.upgrade(cfg, "bitrix_dossier_0006")
