@@ -70,6 +70,8 @@ DOMAIN_TABLES = {
     "entry_dialogue_events", "entry_dialogue_sessions", "service_case_openings",
     "specialist_decision_events", "entry_work_review_events", "entry_conditional_evidence",
     "entry_anchor_events", "entry_anchor_pins", "entry_sop_review_evidence",
+    # 0045: новая CRM продаж (расширение requests 1:1, сотрудники, журнал, номера FT).
+    "sales_requests", "sales_staff", "sales_request_events", "sales_sequences",
 }
 LEGACY_TABLES = {
     "deals", "conversations", "messages", "audit_log", "app_flags", "faq_entries",
