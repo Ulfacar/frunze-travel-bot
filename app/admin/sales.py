@@ -17,6 +17,7 @@ from app.config import settings
 from app.crm_sales import fields as F
 from app.crm_sales import funnels as FN
 from app.crm_sales import service as S
+from app.crm_sales import today as T
 
 PREFIX = "/sales/api"
 MAX_BODY = 32 * 1024
@@ -122,6 +123,17 @@ async def sales_board(request: Request, product: str = "", who: str = "all", q: 
         if product and product not in FN.PRODUCTS or who not in ("all", "mine", "pool") or len(q) > 100:
             raise HTTPException(422)
         return _ok({"items": await S.board(session, actor, product=product, who=who, q=q)})
+    finally:
+        await session.close()
+
+
+@api.get("/today")
+async def sales_today(request: Request, office: str = ""):
+    session, actor = await _gate(request)
+    try:
+        if len(office) > 64:
+            raise HTTPException(422)
+        return _ok(await T.today(session, actor, office=office))
     finally:
         await session.close()
 

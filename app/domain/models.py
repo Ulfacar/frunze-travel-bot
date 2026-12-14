@@ -142,6 +142,8 @@ class SalesRequest(DomainBase):
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
     # Отметки чек-листа по этапам: {stage_key: {"items": [индексы], "goal": bool}}.
     checks: Mapped[dict] = mapped_column(JSON, default=dict)
+    # «Клиент замолчал» (api.md §5.6, миграция crm_sales_0046): [{"n", "title", "due", "done"}]; пусто/None — касаний нет.
+    touches: Mapped[list | None] = mapped_column(JSON, nullable=True)
     fields_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_by: Mapped[str] = mapped_column(String(64), default="", server_default="")

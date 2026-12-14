@@ -9,6 +9,7 @@ import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from tests.test_entry_process_postgres import connection, database, db_url, template  # noqa: F401
 
@@ -57,7 +58,7 @@ def test_downgrade_waits_for_concurrent_write_and_refuses_pg(template):  # noqa:
         rows = loop.run_until_complete(writer.fetchval('SELECT count(*) FROM sales_staff'))
         assert rows == 1                                    # запись не потеряна
         ver = loop.run_until_complete(writer.fetchval('SELECT version_num FROM alembic_version'))
-        assert ver == 'crm_sales_0045'
+        assert ver == ScriptDirectory.from_config(_cfg(config, name)).get_current_head()  # откат целиком
         loop.run_until_complete(writer.close())
         loop.close()
     finally:

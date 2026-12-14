@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crm_sales import fields as F
 from app.crm_sales.funnels import (FIFTEEN_MINUTES_ITEM, FUNNEL_VERSION, FUNNELS, HOTNESS, PRODUCTS,
-                                   REFUSAL_REASONS, SOURCES)
+                                   REFUSAL_REASONS, SILENT_TOUCHES, SOURCES)
 from app.domain.models import (Contact, ContactIdentity, Request, SalesRequest, SalesRequestEvent,
                                SalesSequence, SalesStaff)
 from app.domain.services import ContactService
@@ -135,8 +135,20 @@ def snapshot(sr: SalesRequest, req: Request) -> dict:
         "hotness": sr.hotness, "next_contact_at": _iso(sr.next_contact_at),
         "pool_entered_at": _iso(sr.pool_entered_at), "stage_entered_at": _iso(sr.stage_entered_at),
         "refusal_reason": sr.refusal_reason, "fields": dict(sr.fields or {}),
-        "checks": json.loads(json.dumps(sr.checks or {})), "revision": sr.revision,
+        "checks": json.loads(json.dumps(sr.checks or {})), "touches": touches_of(sr),
+        "revision": sr.revision,
     }
+
+
+def touches_of(sr: SalesRequest) -> list[dict]:
+    """Касания «Клиент замолчал» копией (снимок не должен делить список с моделью)."""
+    return json.loads(json.dumps(sr.touches if isinstance(sr.touches, list) else []))
+
+
+def silent(sr: SalesRequest) -> bool:
+    """Клиент молчит, пока есть невыполненное касание."""
+    touches = sr.touches if isinstance(sr.touches, list) else []
+    return any(isinstance(t, dict) and t.get("done") is None for t in touches)
 
 
 def short(sr: SalesRequest) -> dict:
@@ -219,7 +231,7 @@ async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", 
 
 ADMIN_ONLY = {"return_to_pool", "assign"}          # set_next_ft — отдельная функция (заявки нет)
 COMMANDS = {"create", "claim", "move_stage", "toggle_check", "set_next_contact", "update_fields",
-            "refuse"} | ADMIN_ONLY
+            "refuse", "client_silent", "client_back", "touch_done", "touch_undo"} | ADMIN_ONLY
 
 
 def payload_hash(command: str, ft: str | None, actor: str, payload: dict) -> str:
@@ -498,7 +510,8 @@ async def _set_next_contact(session, actor, sr, req, payload):
         raise Invalid("at") from None
     if value.tzinfo is None:
         raise Invalid("at_timezone")
-    sr.next_contact_at = value
+    # В UTC: SQLite хранит время без зоны, и +06:00 иначе читалось бы как UTC (сдвиг на 6 часов).
+    sr.next_contact_at = value.astimezone(timezone.utc)
 
 
 async def _update_fields(session, actor, sr, req, payload):
@@ -534,6 +547,9 @@ async def _return_to_pool(session, actor, sr, req, payload):
     sr.owner_office = ""
     sr.sales_stage = POOL
     sr.pool_entered_at = now
+    if silent(sr):
+        # Касания запускал прежний владелец; новый в пул их не наследует (история — в журнале).
+        sr.touches = []
     sr.stage_entered_at = now
 
 
@@ -551,7 +567,58 @@ async def _assign(session, actor, sr, req, payload):
         sr.stage_entered_at = _now()
 
 
+# ---------------------------------------------------------------- «Клиент замолчал» (api.md §5.6)
+
+async def _client_silent(session, actor, sr, req, payload):
+    """Три касания: через 1, 3 и 6 дней от нажатия. Повторно — только после «Клиент вернулся»."""
+    _need_owner(actor, sr)
+    if silent(sr):
+        raise Conflict("already_silent")
+    now = _now()
+    sr.touches = [{"n": i, "title": title, "due": (now + timedelta(days=days)).isoformat(), "done": None}
+                  for i, (days, title) in enumerate(SILENT_TOUCHES, start=1)]
+
+
+async def _client_back(session, actor, sr, req, payload):
+    """Клиент ответил: невыполненные касания снимаются; история остаётся в журнале."""
+    _need_owner(actor, sr)
+    if not silent(sr):
+        raise Conflict("not_silent")
+    sr.touches = []
+
+
+def _touch(sr: SalesRequest, payload: dict) -> tuple[list[dict], dict]:
+    n = payload.get("n")
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise Invalid("n")
+    touches = touches_of(sr)
+    for t in touches:
+        if isinstance(t, dict) and t.get("n") == n:
+            return touches, t
+    raise NotFound("touch")
+
+
+async def _touch_done(session, actor, sr, req, payload):
+    _need_owner(actor, sr)
+    touches, t = _touch(sr, payload)
+    if t["done"] is not None:
+        raise Conflict("touch_done")
+    t["done"] = _now().isoformat()
+    sr.touches = touches
+
+
+async def _touch_undo(session, actor, sr, req, payload):
+    _need_owner(actor, sr)
+    touches, t = _touch(sr, payload)
+    if t["done"] is None:
+        raise Conflict("touch_not_done")
+    t["done"] = None
+    sr.touches = touches
+
+
 HANDLERS = {
+    "client_silent": _client_silent, "client_back": _client_back, "touch_done": _touch_done,
+    "touch_undo": _touch_undo,
     "claim": _claim, "move_stage": _move_stage, "toggle_check": _toggle_check,
     "set_next_contact": _set_next_contact, "update_fields": _update_fields, "refuse": _refuse,
     "return_to_pool": _return_to_pool, "assign": _assign,

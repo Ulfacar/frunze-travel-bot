@@ -84,7 +84,7 @@ def test_off_everything_404_even_without_login(env, monkeypatch):
     anon = TestClient(main.app, base_url="https://testserver")
     admin = login("admin")
     for c in (anon, admin):
-        for path in ("/meta", "/board", "/request/FT-0001", "/request/FT-0001/journal"):
+        for path in ("/meta", "/board", "/today", "/request/FT-0001", "/request/FT-0001/journal"):
             assert c.get(API + path).status_code == 404, path
         for path in ("/command", "/next-ft", "/staff"):
             assert c.post(API + path, json={}).status_code == 404, path
@@ -204,3 +204,19 @@ def test_flag_in_admin_registry():
     src = open(admin_router.__file__, encoding="utf-8").read()
     assert '"crm_sales_enabled"' in src
     assert app.config.Settings().crm_sales_enabled is False
+
+
+def test_today_route_scoped_to_actor(team):
+    """«Сегодня» через маршрут: менеджер видит пул и своё, чужое — нет; вход и профиль обязательны."""
+    ademi, medina = login("ademi"), login("medina")
+    mine = cmd(ademi, "create", payload={"product": "tour", "phone": "+996555000401", "take_self": True,
+                                         "fields": {"name": "Своя"}}).json()["ft"]
+    pool = cmd(medina, "create", payload={"product": "tour", "phone": "+996555000402"}).json()["ft"]
+    t = ademi.get(API + "/today")
+    assert t.status_code == 200 and t.headers["cache-control"] == "no-store"
+    body = t.json()
+    assert [x["ft"] for x in body["pool"]] == [pool] and [x["ft"] for x in body["no_next_contact"]] == [mine]
+    assert mine not in medina.get(API + "/today").text
+    assert team.get(API + "/today", params={"office": "x" * 65}).status_code == 422
+    assert TestClient(main.app, base_url="https://testserver").get(API + "/today").status_code == 401
+    assert login("eliza").get(API + "/today").status_code == 403
