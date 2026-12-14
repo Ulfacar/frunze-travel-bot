@@ -179,6 +179,8 @@ async def card(session: AsyncSession, actor: SalesActor, ft: str) -> dict:
         raise NotFound("request")
     data = snapshot(sr, req)
     data["phone"] = await _phone(session, req.contact_id)
+    from app.crm_sales.next_action import next_action   # модуль импортирует service — ленивый импорт
+    data["next_action"] = None if req.status == REFUSED or req.closed_at is not None else next_action(sr)
     return data
 
 
@@ -448,7 +450,9 @@ async def _claim(session, actor, sr, req, payload):
 
 
 def _goal_met(sr: SalesRequest, key: str) -> bool:
-    return bool((sr.checks or {}).get(key, {}).get("goal"))
+    checks = sr.checks if isinstance(sr.checks, dict) else {}
+    mark = checks.get(key)
+    return isinstance(mark, dict) and mark.get("goal") is True
 
 
 async def _move_stage(session, actor, sr, req, payload):
