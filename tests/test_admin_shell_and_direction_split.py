@@ -101,7 +101,8 @@ FLAGGED_PATHS = {"/admin/focus", "/admin/work", "/admin/work/list",
                  "/admin/no-card", "/admin/no-card.csv",
                  # API новой CRM продаж за crm_sales_enabled (15.12): OFF → 404 до входа, OFF/ON —
                  # test_crm_sales_routes.py.
-                 "/admin/sales/api/meta", "/admin/sales/api/board", "/admin/sales/api/today",
+                 "/admin/sales", "/admin/sales/api/meta", "/admin/sales/api/board", "/admin/sales/api/today",
+                 "/admin/sales/api/staff",
                  "/admin/reports"}  # флаг panel_reports_enabled (12.11), OFF/ON — test_reports_page.py
 # Answer-page OFF/ON, workday and role gates: test_admin_kg_answers.py.
 # Knowledge review/publication OFF/ON and role gates have dedicated HTTP coverage

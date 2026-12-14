@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Frunze CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Вид: «Сетка» (основа) + пул «Табло» (решение Алана 15.12: «Все»). Смысловые цвета — screens.md §1. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#111315);--ink:light-dark(#121417,#e8eaed);--mute:light-dark(#5a626d,#9aa3ad);
+--line:light-dark(#c9ced5,#353a41);--line2:light-dark(#e3e6ea,#262a30);--head:light-dark(#f6f7f8,#181b1f);
+--acc:light-dark(#1f3fd1,#7d95ff);--acc-in:light-dark(#fff,#0b1030);--acc-s:light-dark(#eef1fd,#1b2240);
+--red:light-dark(#c42318,#ff7b70);--red-s:light-dark(#fdeeed,#3a1715);
+--yel:light-dark(#8a5a00,#f2c14e);--yel-s:light-dark(#fdf5e1,#332a12);
+--grn:light-dark(#08743f,#5fd39a);--grn-s:light-dark(#e8f6ee,#12301f)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Golos Text",system-ui,"Segoe UI",Roboto,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:20px;padding:0 20px;height:56px;border-bottom:1px solid var(--line);flex:none}
+.logo{font-weight:700;font-size:17px;white-space:nowrap}
+.role{font-size:13px;color:var(--mute);white-space:nowrap}
+nav{display:flex;gap:2px;overflow-x:auto;flex:1;align-self:stretch}
+nav a{display:flex;align-items:center;padding:0 12px;text-decoration:none;color:var(--mute);font-weight:500;border-bottom:2px solid transparent;white-space:nowrap}
+nav a[aria-current]{color:var(--ink);border-color:var(--ink)}
+.btn{height:36px;padding:0 14px;border:1px solid var(--line);background:var(--bg);border-radius:6px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.btn:hover{background:var(--head)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-in)}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.red{color:var(--red);border-color:var(--red)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 12px;font-size:14px;border-left:1px solid var(--line);color:var(--mute)}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.search{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 10px;width:260px;background:var(--bg);font-size:16px}
+.status{margin-left:auto;font-size:13px;color:var(--mute)}
+.status.err{color:var(--red)}
+main{flex:1;overflow:auto;position:relative}
+.m{color:var(--mute)}
+.empty{padding:16px 12px;color:var(--mute);font-size:13px}
+/* --- пул «Табло» --- */
+.flap{background:#141414;color:#f5f5f0;padding:14px 20px 16px}
+.flap .hd{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+.flap .hd b{font-size:15px;font-weight:600}.flap .hd span{font-size:13px;color:#a7a7a0}
+.ftab{width:100%;border-collapse:separate;border-spacing:0 4px;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+.ftab th{text-align:left;font:500 12px "Golos Text",system-ui,sans-serif;color:#a7a7a0;padding:0 8px 2px}
+.ftab td{padding:0 8px;font-size:15px;white-space:nowrap}
+.ftab td.nm{font-family:"Golos Text",system-ui,sans-serif;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.ftab tr.r{cursor:pointer}
+.ftab tr.r:hover td{background:#1f1f1f}
+.cells{display:inline-flex;gap:2px}
+.cells i{font-style:normal;display:inline-block;width:20px;height:28px;line-height:28px;text-align:center;background:#262626;border-radius:3px;position:relative;font-weight:700}
+.cells i::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid #0d0d0d}
+.cells i.flip{animation:flip .32s ease-in}
+@keyframes flip{0%{transform:rotateX(0)}50%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
+tr.late .cells i{background:#c42318}
+tr.late td.nm{color:#ff8f86}
+.claimb{height:32px;padding:0 12px;border:1px solid #f5f5f0;background:none;color:#f5f5f0;border-radius:6px;font:500 13px "Golos Text",system-ui,sans-serif}
+.claimb:hover{background:#f5f5f0;color:#141414}
+/* --- доска «Сетка»: колонки или дорожки --- */
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:244px;min-width:max-content}
+.col{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:232px;min-height:320px}
+.col h2,.lane h2{margin:0;background:var(--head);border-bottom:1px solid var(--line);font-size:13px;font-weight:600;padding:10px 12px;display:flex;justify-content:space-between;gap:8px}
+.col h2{position:sticky;top:0;z-index:1}
+.col h2 span,.lane h2 span{color:var(--mute);font-weight:500}
+.lanes .lane{display:grid;grid-template-columns:168px minmax(0,1fr);border-bottom:1px solid var(--line)}
+.lanes .lane h2{border-bottom:0;border-right:1px solid var(--line);flex-direction:column;justify-content:flex-start}
+.lanes .cards{display:flex;gap:10px;padding:10px 12px;overflow-x:auto}
+.lanes .item{flex:0 0 250px;border:1px solid var(--line);border-radius:8px}
+.item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line2);background:none;padding:10px 12px 11px;font-size:13px;line-height:1.4}
+.item:hover{background:var(--head)}
+.item[aria-current=true]{background:var(--acc-s);box-shadow:inset 3px 0 var(--acc)}
+.item.short{cursor:default;color:var(--mute)}
+.t{display:flex;align-items:baseline;gap:8px;font-size:14px}
+.t b{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft{color:var(--mute);font-size:12px}
+.hot{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
+.hot.h2{background:var(--red)}.hot.h1{background:var(--yel)}.hot.h0{background:var(--line)}
+.flag{margin-top:6px;font-weight:500}
+.flag.red{color:var(--red)}.flag.yel{color:var(--yel)}.flag.grn{color:var(--grn)}
+/* --- Сегодня --- */
+.today{padding:16px 20px 80px;display:grid;gap:16px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.tile b{display:block;font-size:26px;line-height:1.1}
+.tile span{font-size:13px;color:var(--mute)}
+.tile.red{border-color:var(--red);background:var(--red-s)}.tile.red b{color:var(--red)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.box{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.box h3{margin:0;padding:10px 14px;font-size:14px;background:var(--head);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.box h3 span{color:var(--mute);font-weight:500}
+.li{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--line2);font-size:14px}
+.li:first-of-type{border-top:0}
+.li .grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:0;padding:0}
+.li.red .when{color:var(--red);font-weight:600}
+.box .flap{border-radius:0}
+/* --- карточка --- */
+.scrim{position:fixed;inset:0;background:rgba(10,12,15,.28);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}
+.scrim.on{opacity:1;pointer-events:auto}
+aside{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--bg);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;z-index:5}
+aside.on{transform:none}
+.dh{padding:16px 20px 14px;border-bottom:1px solid var(--line);display:flex;gap:12px}
+.dh h3{margin:0;font-size:22px;line-height:1.15;font-weight:600;overflow-wrap:anywhere}
+.dh p{margin:4px 0 0;font-size:13px;color:var(--mute)}
+.x{margin-left:auto;width:36px;height:36px;border:1px solid var(--line);border-radius:6px;background:none;font-size:20px;line-height:1;flex:none}
+.db{flex:1;overflow:auto}
+.blk{padding:14px 20px;border-bottom:1px solid var(--line2)}
+.blk h4{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--mute)}
+.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stages{display:flex;flex-wrap:wrap;gap:4px}
+.stages button{border:1px solid var(--line);border-radius:6px;background:none;padding:6px 10px;font-size:13px;color:var(--mute);white-space:nowrap}
+.stages .done{color:var(--ink)}
+.stages .cur{background:var(--ink);color:var(--bg);font-weight:600}
+.stages .lock{opacity:.5}
+.now{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:8px}
+.now p{margin:0;flex:1;font-weight:500}
+.now.red{border-color:var(--red);background:var(--red-s)}
+.chk{list-style:none;margin:0;padding:0}
+.chk li{border-top:1px solid var(--line2)}
+.chk li:first-child{border-top:0}
+.chk label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer;font-size:14px}
+.chk input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--grn);flex:none}
+.goal{margin-top:6px;padding:10px 12px;background:var(--head);border:1px solid var(--line);border-radius:8px}
+.goal small{display:block;color:var(--mute);margin:2px 0 0 28px;font-size:12px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.f label{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}
+.f input,.f select,.f textarea,.inp{width:100%;min-height:38px;border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg);font-size:16px}
+.f textarea{min-height:76px;resize:vertical}
+.f.w{grid-column:1/-1}
+.f.cb label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)}
+.f.cb input{width:18px;height:18px;min-height:0}
+.touch{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line2);font-size:14px}
+.touch:first-child{border-top:0}
+.touch .grow{flex:1}
+.touch.red .when{color:var(--red);font-weight:600}
+.touch.done .grow{color:var(--mute);text-decoration:line-through}
+.jr{font-size:13px;color:var(--mute);padding:3px 0}
+.foot{border-top:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.foot span{font-size:13px;color:var(--mute);flex:1}
+/* --- окна --- */
+dialog{border:1px solid var(--line);border-radius:10px;padding:0;width:min(640px,96vw);max-height:92vh;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(10,12,15,.35)}
+dialog form{display:flex;flex-direction:column;max-height:92vh}
+dialog h3{margin:0;padding:16px 20px;border-bottom:1px solid var(--line);font-size:18px}
+dialog .body{padding:16px 20px;overflow:auto}
+.stub{padding:28px 20px;max-width:720px}
+.stub h2{margin:0 0 8px;font-size:20px}
+table.staff{border-collapse:collapse;width:100%;max-width:820px}
+table.staff th,table.staff td{border-bottom:1px solid var(--line2);padding:8px 10px;text-align:left;font-size:14px}
+table.staff th{color:var(--mute);font-weight:500;font-size:12px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:.2s;z-index:9;display:flex;gap:14px;align-items:center;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast.err{background:var(--red);color:#fff}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){
+ header{gap:10px;padding:0 12px}.role{display:none}#add{margin-left:auto}
+ nav{position:fixed;left:0;right:0;bottom:0;height:56px;background:var(--bg);border-top:1px solid var(--line);z-index:3}
+ nav a{padding:0 14px;font-size:14px;flex:none;border-bottom:0;border-top:2px solid transparent}
+ nav a[aria-current]{border-top-color:var(--ink)}
+ .bar{padding:8px 12px}.search{width:100%}
+ main{padding-bottom:56px}
+ .board{grid-auto-columns:86vw}
+ .lanes .lane{grid-template-columns:minmax(0,1fr)}.lanes .lane h2{border-right:0;border-bottom:1px solid var(--line);flex-direction:row}
+ .ftab th:nth-child(n+4):nth-child(-n+5),.ftab td:nth-child(n+4):nth-child(-n+5){display:none}.flap{padding:12px}.ftab td{font-size:13px;padding:0 4px}.cells i{width:16px;height:24px;line-height:24px}
+ .grid2{grid-template-columns:minmax(0,1fr)}.today{padding:12px 12px 80px}
+ #nc{flex:1 1 100%!important}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.cells i.flip{animation:none}}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">Frunze CRM</div>
+ <div class="role" id="role"></div>
+ <nav aria-label="Разделы">
+  <a href="#today">Сегодня</a><a href="#board">Заявки</a><a href="#care">Сопровождение</a><a href="#conv">Конверсия</a><a href="#money">Деньги</a><a href="#team">Команда</a>
+ </nav>
+ <button class="btn pri" id="add" type="button">+ Заявка</button>
+</header>
+<div class="bar">
+ <div class="seg" id="dir" role="group" aria-label="Направление" data-tabs="board">
+  <button type="button" data-v="" aria-pressed="true">Все</button><button type="button" data-v="tour" aria-pressed="false">Туры</button><button type="button" data-v="tickets" aria-pressed="false">Авиабилеты</button><button type="button" data-v="insurance" aria-pressed="false">Страховки</button>
+ </div>
+ <select class="inp" id="office" aria-label="Офис" data-tabs="today" style="width:auto;min-height:34px"><option value="">Оба офиса</option></select>
+ <div class="seg" id="who" role="group" aria-label="Чьи заявки" data-tabs="board">
+  <button type="button" data-v="all" aria-pressed="true">Все</button><button type="button" data-v="mine" aria-pressed="false">Мои</button><button type="button" data-v="pool" aria-pressed="false">Пул</button>
+ </div>
+ <div class="seg" id="view" role="group" aria-label="Вид доски" data-tabs="board">
+  <button type="button" data-v="cols" aria-pressed="true">Колонки</button><button type="button" data-v="lanes" aria-pressed="false">Дорожки</button>
+ </div>
+ <input class="search" id="q" type="search" placeholder="Имя, телефон, страна, отель, FT" aria-label="Поиск" data-tabs="board">
+ <span class="status" id="st" role="status">Подключаюсь к базе…</span>
+</div>
+<main id="main"></main>
+<div class="scrim" id="scrim"></div>
+<aside id="card" aria-label="Карточка клиента" aria-hidden="true" role="dialog" aria-modal="true" inert></aside>
+<dialog id="newdlg" aria-labelledby="newh"><form id="newform" method="dialog"><h3 id="newh">Новая заявка</h3><div class="body" id="newbody"></div>
+ <div class="foot"><span id="newmsg"></span><button class="btn" type="button" id="newcancel">Отмена</button><button class="btn pri" type="submit">Сохранить</button></div></form></dialog>
+<dialog id="refdlg" aria-labelledby="refh"><form id="refform" method="dialog"><h3 id="refh">Отказ</h3><div class="body"><div class="f"><label for="refreason">Причина</label><select id="refreason"></select></div></div>
+ <div class="foot"><span></span><button class="btn" type="button" id="refcancel">Отмена</button><button class="btn red" type="submit">Закрыть заявку</button></div></form></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script nonce="__CSP_NONCE__">
+(() => {
+"use strict";
+const API = "/admin/sales/api";
+const TZ = "Asia/Bishkek";
+const POOL_MIN = 15;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const HOT = {"горячий":2,"тёплый":1,"холодный":0};
+// Средние колонки доски по позиции этапа: при «Все направления» — общие названия (screens.md §3).
+const GENERIC = ["Первый ответ","Запрос","Предложение","Решение"];
+let META = null, CSRF = "", ME = null;
+let state = {tab: "board", dir: "", who: "all", q: "", office: "", view: localStorage.getItem("crm.view") || "cols",
+             board: [], today: null, staff: null, open: null, cardData: null, journal: [], drafts: {}, teamEdits: {}};
+
+// ---------- сеть
+async function get(path, params) {
+  const u = new URL(API + path, location.origin);
+  Object.entries(params || {}).forEach(([k, v]) => { if (v !== "" && v != null) u.searchParams.set(k, v); });
+  const r = await fetch(u, {credentials: "same-origin", headers: {"Accept": "application/json"}});
+  if (r.status === 401) { location.href = "/admin/login"; throw new Error("login"); }
+  return readJson(r);
+}
+// Тело успешного ответа не дочитано (обрыв) — это сбой сети, а не успех: без статуса, чтобы
+// command() повторил тем же command_id (ревью Codex 15.12 r2, P2).
+async function readJson(r) {
+  let data;
+  try { data = await r.json(); } catch (_) {
+    if (r.ok) throw new Error("network");
+    data = {};
+  }
+  if (!r.ok) throw Object.assign(new Error(data.error || ("HTTP " + r.status)), {status: r.status, data});
+  return data;
+}
+async function post(path, body) {
+  const r = await fetch(API + path, {method: "POST", credentials: "same-origin",
+    headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF}, body: JSON.stringify(body)});
+  if (r.status === 401) { location.href = "/admin/login"; throw new Error("login"); }
+  return readJson(r);
+}
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).slice(0, 64);
+// Команда с идемпотентностью: при потере ответа (сеть) повторяем ТЕМ ЖЕ command_id и телом —
+// сервер вернёт сохранённый результат, а не выполнит дважды (ревью Codex 15.12, P2).
+async function command(name, ft, payload, id) {
+  const body = {command: name, command_id: id || uid(), ft: ft || null, payload: payload || {}};
+  for (let attempt = 0; ; attempt++) {
+    try { return await post("/command", body); }
+    catch (e) { if (e.status || attempt >= 2) throw Object.assign(e, {commandId: body.command_id}); await new Promise(r => setTimeout(r, 800)); }
+  }
+}
+const ERRORS = {
+  taken: "Заявку уже забрал другой менеджер", stale_revision: "Карточку изменили — обновил, повторите",
+  next_contact_required: "Сначала назначьте время следующего контакта", goals_not_met: "Цель этапа не отмечена",
+  stage_closed_until_next_step: "Этот этап откроется с договором и оплатой (следующие шаги CRM)",
+  active_request_exists: "У клиента уже есть открытая заявка по этому направлению", claim_first: "Сначала заберите заявку",
+  already_silent: "Касания уже идут — сначала «Клиент вернулся»", not_silent: "Касаний нет",
+  closed: "Заявка закрыта", request: "Заявка недоступна", phone: "Проверьте телефон", fields: "Проверьте поля",
+  csrf: "Сессия устарела — обновите страницу", auto_item: "Этот пункт отмечается сам при захвате"};
+const errText = e => ERRORS[e.message] || ERRORS[(e.data || {}).detail] || ("Ошибка: " + e.message);
+
+// ---------- время (всё по Бишкеку)
+const fmt = (iso, opts) => new Intl.DateTimeFormat("ru-RU", Object.assign({timeZone: TZ}, opts)).format(new Date(iso));
+const dayKey = d => new Intl.DateTimeFormat("en-CA", {timeZone: TZ}).format(d);
+function when(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date(), tm = fmt(iso, {hour: "2-digit", minute: "2-digit"});
+  const k = dayKey(d), t = dayKey(now), tmr = dayKey(new Date(now.getTime() + 864e5)), yst = dayKey(new Date(now.getTime() - 864e5));
+  if (k === t) return "сегодня " + tm;
+  if (k === tmr) return "завтра " + tm;
+  if (k === yst) return "вчера " + tm;
+  return fmt(iso, {day: "numeric", month: "short"}) + " " + tm;
+}
+function phoneView(p) {   // «+996 555 000 101» из хранимых цифр
+  const d = String(p || "").replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("996")) return "+996 " + d.slice(3, 6) + " " + d.slice(6, 9) + " " + d.slice(9);
+  return p ? (String(p).startsWith("+") ? p : "+" + d) : "";
+}
+function bishkekIso(dateStr, timeStr) { return dateStr + "T" + timeStr + ":00+06:00"; }
+function localValue(iso) {   // для input datetime-local в часах Бишкека
+  if (!iso) return "";
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+const waitedMin = iso => iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000) : 0;
+const mmss = w => { const m = Math.floor(w), s = Math.floor((w - m) * 60); return String(Math.min(m, 999)).padStart(2, "0") + ":" + String(s).padStart(2, "0"); };
+const cells = t => '<span class="cells">' + [...t].map(c => "<i>" + c + "</i>").join("") + "</span>";
+
+// ---------- справочники
+const product = k => (META.products.find(p => p.key === k) || {stages: [], fields: [], title: k});
+const pTitle = k => product(k).title;
+function stageTitle(prod, key) {
+  if (key === "new") return "Новые";
+  const s = product(prod).stages.find(x => x.key === key);
+  return s ? s.title.replace(/^[\d–]+\.\s*/, "") : key;
+}
+function columns() {
+  // Новые | 1..4 по позиции этапа | Договор (только туры) | Отказ. Деньги (Предоплата/Оплачено/Возврат) — шаг 3.
+  const cols = [{id: "pool", title: "Новые"}];
+  const ref = state.dir ? product(state.dir).stages : null;
+  for (let i = 0; i < 4; i++) cols.push({id: "s" + i, title: ref && ref[i] ? stageTitle(state.dir, ref[i].key) : GENERIC[i]});
+  if (!state.dir || state.dir === "tour") cols.push({id: "contract", title: "Договор"});
+  cols.push({id: "refused", title: "Отказ"});
+  return cols;
+}
+function colOf(r) {
+  if (r.status === "refused") return "refused";
+  if (r.stage === "new") return "pool";
+  if (r.stage === "contract") return "contract";
+  const i = product(r.product).stages.findIndex(s => s.key === r.stage);
+  return i >= 0 && i < 4 ? "s" + i : "s3";
+}
+
+// ---------- статус и тост
+function status(text, err) { const s = $("#st"); s.textContent = text || ""; s.classList.toggle("err", !!err); }
+let tt;
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", !!err); t.classList.add("on");
+  clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3600);
+}
+
+// ---------- вкладки
+const TABS = {today: "Сегодня", board: "Заявки", care: "Сопровождение", conv: "Конверсия", money: "Деньги", team: "Команда"};
+function route() {
+  const tab = (location.hash || "#today").slice(1);
+  state.tab = TABS[tab] ? tab : "today";
+  document.querySelectorAll("nav a").forEach(a => a.toggleAttribute("aria-current", a.getAttribute("href") === "#" + state.tab));
+  document.querySelectorAll("[data-tabs]").forEach(el => el.hidden = !el.dataset.tabs.split(" ").includes(state.tab));
+  load();
+}
+// Поколение загрузки: ответ на старый фильтр/вкладку, пришедший позже нового, не рисуется (ревью Codex r2, P2).
+let loadGen = 0;
+async function load() {
+  const g = ++loadGen, tab = state.tab;
+  try {
+    let data;
+    if (tab === "board") data = (await get("/board", {product: state.dir, who: state.who, q: state.q})).items;
+    else if (tab === "today") data = await get("/today", {office: state.office});
+    else if (tab === "team") data = await get("/staff");
+    if (g !== loadGen) return;
+    if (tab === "board") state.board = data; else if (tab === "today") state.today = data; else if (tab === "team") state.staff = data;
+    status("");
+  } catch (e) { if (g !== loadGen) return; if (e.message !== "login") status("Нет связи с базой: " + errText(e), true); }
+  render();
+}
+
+// ---------- отрисовка
+function poolBoard(items, title) {
+  const rows = items.map(r => {
+    const w = waitedMin(r.pool_entered_at);
+    const f = r.fields || {};
+    return `<tr class="r${w > POOL_MIN ? " late" : ""}" data-ft="${esc(r.ft)}" data-pool="${esc(r.pool_entered_at || "")}">
+      <td class="tm">${cells(mmss(w))}</td><td><button type="button" class="claimb" style="border-color:#555" data-open="${esc(r.ft)}" aria-label="Открыть заявку ${esc(r.ft)}">${esc(r.ft)}</button></td><td class="nm">${esc(f.name || r.name || "Без имени")}</td>
+      <td>${esc(pTitle(r.product))}</td><td class="nm">${esc(f.destination || r.destination || "")}</td>
+      <td><button class="claimb" type="button" data-claim="${esc(r.ft)}">Забрать себе</button></td></tr>`;
+  }).join("") || '<tr><td colspan="6" style="font-family:Golos Text,sans-serif;color:#a7a7a0">Пул пуст</td></tr>';
+  return `<section class="flap" aria-label="Пул заявок"><div class="hd"><b>${esc(title || "Пул · ответ в течение 15 минут")}</b><span>${items.length ? items.length + " в пуле" : ""}</span></div>
+    <table class="ftab"><thead><tr><th>Ждёт</th><th>Заявка</th><th>Клиент</th><th>Продукт</th><th>Куда</th><th></th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+function item(r) {
+  if (!r.fields) {   // чужая заявка — короткая карточка (номер, продукт, этап, владелец)
+    return `<div class="item short"><div class="t"><b>${esc(r.ft)}</b></div><div>${esc(pTitle(r.product))} · ${esc(r.owner || "")}</div></div>`;
+  }
+  const f = r.fields, cur = state.open === r.ft;
+  let x = `<button type="button" class="item" data-open="${esc(r.ft)}" aria-current="${cur}">
+    <div class="t"><b>${esc(f.name || "Без имени")}</b><span class="ft">${esc(r.ft)}</span><i class="hot h${HOT[r.hotness] ?? 0}" title="Горячесть: ${esc(r.hotness || "не указана")}"></i></div>
+    <div class="m">${esc([pTitle(r.product), f.destination, f.depart].filter(Boolean).join(" · "))}</div>${f.ad ? `<div class="m">реклама: ${esc(f.ad)}</div>` : ""}
+    <div>${esc(r.owner || "")}${r.office ? " · " + esc(r.office) : ""}</div>`;
+  if (r.status === "refused") x += `<div class="flag m">Причина: ${esc(r.refusal_reason)}</div>`;
+  else if (r.next_contact_at) {
+    const late = new Date(r.next_contact_at) < new Date();
+    x += `<div class="flag${late ? " red" : ""}">Контакт: ${esc(when(r.next_contact_at))}${late ? " · просрочен" : ""}</div>`;
+  } else x += `<div class="flag yel">Нет следующего контакта</div>`;
+  return x + "</button>";
+}
+function renderBoard() {
+  const by = {}; columns().forEach(c => by[c.id] = []);
+  state.board.forEach(r => { const c = colOf(r); (by[c] || by.s3).push(r); });
+  const t = r => r.next_contact_at ? new Date(r.next_contact_at).getTime() : Infinity;
+  Object.keys(by).forEach(k => { if (k !== "pool") by[k].sort((a, b) => t(a) - t(b)); });
+  by.pool.sort((a, b) => (a.pool_entered_at || "").localeCompare(b.pool_entered_at || ""));
+  const stagesHtml = columns().filter(c => c.id !== "pool").map(c => {
+    const body = by[c.id].map(item).join("") || '<div class="empty">Пусто</div>';
+    return state.view === "lanes"
+      ? `<section class="lane"><h2>${esc(c.title)}<span>${by[c.id].length}</span></h2><div class="cards">${body}</div></section>`
+      : `<section class="col"><h2>${esc(c.title)}<span>${by[c.id].length}</span></h2>${body}</section>`;
+  }).join("");
+  $("#main").innerHTML = poolBoard(by.pool) + (state.view === "lanes" ? `<div class="lanes">${stagesHtml}</div>` : `<div class="board">${stagesHtml}</div>`);
+}
+function li(r, right, cls) {
+  return `<div class="li ${cls || ""}"><button type="button" class="grow" data-open="${esc(r.ft)}"><b>${esc(r.name || "Без имени")}</b> <span class="m">${esc(r.ft)} · ${esc(pTitle(r.product))}${r.destination ? " · " + esc(r.destination) : ""}</span></button>${right || ""}</div>`;
+}
+function renderToday() {
+  const t = state.today; if (!t) { $("#main").innerHTML = '<div class="empty">Загрузка…</div>'; return; }
+  const box = (title, n, inner) => `<section class="box"><h3>${title}<span>${n}</span></h3>${inner || '<div class="empty">Пусто</div>'}</section>`;
+  const wa = r => r.phone ? `<a class="btn sm" href="https://wa.me/${esc(r.phone.replace(/\D/g, ""))}" target="_blank" rel="noopener">WhatsApp</a>` : "";
+  $("#main").innerHTML = `<div class="today">
+    <div class="tiles">
+      <div class="tile${t.tiles.pool_late ? " red" : ""}"><b>${t.tiles.pool}</b><span>в пуле без менеджера</span></div>
+      <div class="tile"><b>${t.tiles.contacts_today}</b><span>контактов на сегодня</span></div>
+      <div class="tile${t.tiles.contacts_overdue ? " red" : ""}"><b>${t.tiles.contacts_overdue}</b><span>контактов просрочено</span></div>
+      <div class="tile"><b>${t.tiles.touches}</b><span>касаний</span></div>
+    </div>
+    <div class="two">
+      <section class="box">${poolBoard(t.pool.map(r => Object.assign({}, r, {fields: null})), "Пул · ответ в течение 15 минут")}</section>
+      ${box("Связаться сегодня", t.contacts.length, t.contacts.map(r => li(r, `<span class="when">${r.overdue ? "Просрочено · " : ""}${esc(when(r.next_contact_at))}</span>`, r.overdue ? "red" : "")).join(""))}
+    </div>
+    <div class="two">
+      ${box("Касания", t.touches.length, t.touches.map(r => li(r, `<span class="m">${esc(r.n)}. ${esc(r.title)}</span><span class="when">${r.overdue ? "Просрочено · " : ""}${esc(when(r.due))}</span><button class="btn sm" type="button" data-touch="${esc(r.ft)}" data-n="${r.n}">Готово</button>`, r.overdue ? "red" : "")).join(""))}
+      ${box("Нет времени следующего контакта", t.no_next_contact.length, t.no_next_contact.map(r => li(r, `<span class="flag yel" style="margin:0">Назначьте время</span>`)).join(""))}
+    </div>
+    ${box("Дни рождения клиентов", t.birthdays.length, t.birthdays.map(r => li(r, `<span class="m">${esc(r.birthday)}</span>`)).join(""))}
+    <p class="m" style="margin:0;font-size:13px">План офиса, возвраты и остатки к оплате появятся с разделом «Деньги».</p>
+  </div>`;
+}
+function renderStub(title, text) { $("#main").innerHTML = `<div class="stub"><h2>${esc(title)}</h2><p class="m">${esc(text)}</p></div>`; }
+function renderTeam() {
+  const s = state.staff; if (!s) { $("#main").innerHTML = '<div class="empty">Загрузка…</div>'; return; }
+  const ROLE = {founder: "Учредитель", manager: "Менеджер"};
+  const rows = s.items.map(x0 => { const x = Object.assign({}, x0, state.teamEdits[x0.login] || {}); return s.can_edit
+    ? `<tr data-login="${esc(x.login)}"${state.teamEdits[x.login] ? ' class="dirty"' : ""}><td>${esc(x.login)}</td>
+        <td><select class="inp" data-k="role"><option value="manager"${x.role === "manager" ? " selected" : ""}>Менеджер</option><option value="founder"${x.role === "founder" ? " selected" : ""}>Учредитель</option></select></td>
+        <td><input class="inp" data-k="office" value="${esc(x.office)}" maxlength="64"></td>
+        <td><input type="checkbox" data-k="active"${x.active ? " checked" : ""} aria-label="Доступ"></td>
+        <td><button class="btn sm" type="button" data-save-staff>Сохранить</button></td></tr>`
+    : `<tr><td>${esc(x.login)}</td><td>${esc(ROLE[x.role] || x.role)}</td><td>${esc(x.office)}</td><td>${x.active ? "есть" : "нет"}</td><td></td></tr>`; }).join("");
+  const nd = state.teamEdits["+new"] || {};
+  $("#main").innerHTML = `<div class="stub" style="max-width:900px"><h2>Команда</h2>
+    <table class="staff"><thead><tr><th>Логин</th><th>Роль</th><th>Офис</th><th>Доступ</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="m">Пока никого</td></tr>'}</tbody></table>
+    ${s.can_edit ? `<h4 style="margin:20px 0 8px">Дать доступ</h4><div class="line"><input class="inp" id="nlogin" placeholder="логин панели" style="width:180px" value="${esc(nd.login || "")}"><select class="inp" id="nrole" style="width:auto"><option value="manager">Менеджер</option><option value="founder"${nd.role === "founder" ? " selected" : ""}>Учредитель</option></select><input class="inp" id="noffice" placeholder="Офис" style="width:160px" value="${esc(nd.office || "")}"><button class="btn pri sm" type="button" id="nstaff">Добавить</button></div>
+    <p class="m" style="font-size:13px">Логин должен быть у сотрудника для входа в панель. Проценты, планы и настройки CRM появятся с разделом «Деньги».</p>` : '<p class="m" style="font-size:13px">Менять доступ может только админ.</p>'}</div>`;
+}
+function render() {
+  if (!META) return;
+  if (state.tab === "board") renderBoard();
+  else if (state.tab === "today") renderToday();
+  else if (state.tab === "team") renderTeam();
+  else if (state.tab === "care") renderStub("Сопровождение", "Шаги после продажи (вылет, поездка, отзыв) появятся вместе с продажей и оплатой — это следующий этап CRM.");
+  else if (state.tab === "conv") renderStub("Конверсия", "Ждём от владельца, как считать конверсию месяца и время ответа. До ответа цифры не показываем, чтобы не вводить в заблуждение.");
+  else if (state.tab === "money") renderStub("Деньги", "Оплаты, курс, проценты и планы — отдельный этап CRM.");
+}
+
+// ---------- тикер пула: «табло» и красный после 15 минут
+function tick() {
+  document.querySelectorAll("tr[data-pool]").forEach(tr => {
+    const w = waitedMin(tr.dataset.pool), txt = mmss(w), cellsEl = tr.querySelectorAll(".cells i");
+    [...txt].forEach((ch, i) => { const c = cellsEl[i]; if (c && c.textContent !== ch) { c.textContent = ch; c.classList.remove("flip"); void c.offsetWidth; c.classList.add("flip"); } });
+    tr.classList.toggle("late", w > POOL_MIN);
+  });
+}
+
+// ---------- карточка
+// Поколение открытия: запоздалый ответ по старой карточке не применяется (ревью Codex 15.12, P2).
+let openGen = 0, opener = null;   // opener — FT строки, с которой открыли: сама кнопка пересоздаётся render()
+const BEHIND = ["header", ".bar", "main"];
+async function openCard(ft, {keepFocus} = {}) {
+  const gen = ++openGen;
+  if (!keepFocus) { const ae = document.activeElement; opener = ae && !ae.closest("#card") && ae.closest("[data-open]") ? ae.closest("[data-open]").dataset.open : null; }
+  state.open = ft;
+  let card, j;
+  try {
+    [card, j] = await Promise.all([get("/request/" + encodeURIComponent(ft)), get("/request/" + encodeURIComponent(ft) + "/journal")]);
+  } catch (e) {
+    if (gen === openGen) { toast(errText(e), true);
+      // карточку не обновить, но уже открытую перерисовываем: кнопка «Повторить» должна быть видна (ревью Codex r4)
+      if (state.cardData && state.cardData.ft === ft) drawCard(); else if (!state.cardData) state.open = null; }
+    return; }
+  if (gen !== openGen || state.open !== ft) return;
+  state.cardData = card; state.journal = j.items;
+  drawCard();
+  const a = $("#card");
+  if (!a.classList.contains("on")) {
+    a.classList.add("on"); a.removeAttribute("inert"); a.setAttribute("aria-hidden", "false"); $("#scrim").classList.add("on");
+    BEHIND.forEach(s => $(s).setAttribute("inert", ""));
+    $("#close").focus();
+  }
+}
+function closeCard() {
+  openGen++; state.open = null; state.cardData = null;
+  const a = $("#card"); a.classList.remove("on"); a.setAttribute("aria-hidden", "true"); a.setAttribute("inert", ""); $("#scrim").classList.remove("on");
+  BEHIND.forEach(s => $(s).removeAttribute("inert"));
+  render();
+  if (opener) { const back = document.querySelector(`[data-open="${CSS.escape(opener)}"]`); if (back) back.focus(); } opener = null;
+}
+const JOURNAL = {create: "Заявка создана", claim: "Забрал(а) себе", move_stage: "Этап", toggle_check: "Чек-лист",
+  set_next_contact: "Следующий контакт", update_fields: "Поля заявки", refuse: "Отказ", return_to_pool: "Возврат в пул",
+  assign: "Передана", client_silent: "Клиент замолчал", client_back: "Клиент вернулся", touch_done: "Касание выполнено", touch_undo: "Касание возвращено"};
+// Селектор, по которому элемент карточки находится заново после перерисовки (ревью Codex r3, P3).
+function focusKey(el) {
+  if (!el || !el.closest || !el.closest("#card") || el.id === "card") return "";
+  if (el.id) return "#" + CSS.escape(el.id);
+  const a = ["data-item", "data-q", "data-move", "data-undo", "data-claim"].find(k => el.hasAttribute(k));
+  if (a) return `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
+  if (el.hasAttribute("data-touch")) return `[data-touch][data-n="${CSS.escape(el.dataset.n)}"]`;
+  return "";
+}
+function drawCard() {
+  const r = state.cardData; if (!r) return;
+  const p = product(r.product), f = r.fields || {}, pool = !r.owner, refused = r.status === "refused";
+  const mine = r.owner === ME.login || ME.role !== "manager";
+  const stages = p.stages, ci = stages.findIndex(s => s.key === r.stage), stage = stages[ci];
+  const na = r.next_action;
+  const phoneDigits = (r.phone || "").replace(/\D/g, "");
+  let html = `<div class="dh"><div><h3>${esc(f.name || "Без имени")}</h3><p>${esc([r.ft, pTitle(r.product), r.office || (pool ? "пул" : ""), r.source, r.hotness].filter(Boolean).join(" · "))}</p></div><button class="x" type="button" id="close" aria-label="Закрыть">×</button></div><div class="db">`;
+  html += `<div class="blk line">${phoneDigits ? `<a class="btn" href="https://wa.me/${phoneDigits}" target="_blank" rel="noopener">Чат в WhatsApp</a>` : ""}<span>${esc(phoneView(r.phone))}</span><span style="margin-left:auto">${pool ? (refused ? "" : `<button class="btn pri sm" type="button" data-claim="${esc(r.ft)}">Забрать себе</button>`) : `Менеджер: <b>${esc(r.owner)}</b>`}</span></div>`;
+  if (lost[r.ft]) html += `<div class="blk"><div class="now red"><p>Нет ответа сервера на действие — не знаем, сохранилось ли оно.</p><button class="btn pri sm" type="button" id="retrylost">Повторить</button></div></div>`;
+  if (na) html += `<div class="blk"><div class="now${na.red ? " red" : ""}"><p>${esc(na.text)}${na.due ? " · " + esc(when(na.due)) : ""}${na.template ? ` <span class="m">· шаблон «${esc(na.template)}»</span>` : ""}</p>${na.kind === "claim" ? `<button class="btn pri sm" type="button" data-claim="${esc(r.ft)}">Забрать</button>` : ""}${na.kind === "move_stage" ? `<button class="btn sm" type="button" data-move="${esc(na.to)}">Перевести</button>` : ""}${na.kind === "touch" ? `<button class="btn sm" type="button" data-touch="${esc(r.ft)}" data-n="${na.n}">Готово</button>` : ""}</div></div>`;
+  if (!pool && !refused) {
+    const late = r.next_contact_at && new Date(r.next_contact_at) < new Date();
+    html += `<div class="blk"><h4>Следующий контакт</h4><div class="line"><input class="inp" type="datetime-local" id="nc" aria-label="Дата и время (Бишкек)" value="${localValue(r.next_contact_at)}" style="width:auto;flex:1;min-width:200px"${mine ? "" : " disabled"}>
+      <button class="btn sm" type="button" data-q="hour"${mine ? "" : " disabled"}>Через час</button><button class="btn sm" type="button" data-q="17"${mine ? "" : " disabled"}>Сегодня 17:00</button><button class="btn sm" type="button" data-q="tm"${mine ? "" : " disabled"}>Завтра 12:00</button></div>
+      ${late ? `<div class="flag red">Контакт просрочен: ${esc(when(r.next_contact_at))}</div>` : (!r.next_contact_at ? '<div class="flag yel">Нет следующего контакта</div>' : "")}</div>`;
+  }
+  if (!pool) {
+    html += `<div class="blk"><h4>Этап</h4><div class="stages">${stages.map((s, i) => `<button type="button" class="${i < ci ? "done" : ""}${i === ci ? " cur" : ""}${s.closed ? " lock" : ""}" data-move="${esc(s.key)}"${i === ci ? ' aria-current="step"' : ""}${refused || !mine || i === ci ? " disabled" : ""}>${esc(s.title)}</button>`).join("")}</div></div>`;
+  }
+  if (stage && !refused) {
+    const mark = (r.checks || {})[stage.key] || {items: [], goal: false};
+    const auto = META.fifteen;
+    html += `<div class="blk"><h4>${esc(stage.title)}</h4><ul class="chk">${stage.checklist.map((t, i) => {
+      const on = (mark.items || []).includes(i), isAuto = t === auto;
+      return `<li><label><input type="checkbox" data-item="${i}"${on ? " checked" : ""}${isAuto || !mine ? " disabled" : ""}> <span>${esc(t)}${isAuto ? ' <span class="m">· отмечается само, если забрали за 15 минут</span>' : ""}</span></label></li>`;
+    }).join("")}</ul>${stage.goal ? `<div class="goal"><label class="chk" style="display:flex;gap:10px;cursor:pointer"><input type="checkbox" data-item="goal" style="width:18px;height:18px;accent-color:var(--grn)"${mark.goal ? " checked" : ""}${mine ? "" : " disabled"}> <b>Цель: ${esc(stage.goal)}</b></label>${stage.goal_needs_next_contact ? `<small>${r.next_contact_at ? "Время контакта назначено — цель можно отметить" : "Сначала назначьте время следующего контакта"}</small>` : ""}</div>` : ""}
+      ${ci + 1 < stages.length && mine ? `<div style="margin-top:12px"><button class="btn pri" type="button" data-move="${esc(stages[ci + 1].key)}">Дальше: ${esc(stages[ci + 1].title)}</button></div>` : ""}</div>`;
+  }
+  if (!pool && !refused && mine) {
+    const touches = r.touches || [];
+    html += `<div class="blk"><h4>Клиент замолчал</h4>${touches.length
+      ? touches.map(t => { const late = !t.done && new Date(t.due) < new Date();
+          return `<div class="touch${t.done ? " done" : ""}${late ? " red" : ""}"><span class="grow">${esc(t.n)}. ${esc(t.title)}</span><span class="when">${esc(when(t.due))}</span>${t.done ? `<button class="btn sm" type="button" data-undo="${t.n}">Вернуть</button>` : `<button class="btn sm" type="button" data-touch="${esc(r.ft)}" data-n="${t.n}">Готово</button>`}</div>`; }).join("") + `<div style="margin-top:8px"><button class="btn sm" type="button" id="back">Клиент вернулся</button></div>`
+      : `<button class="btn sm" type="button" id="silent">Клиент замолчал</button> <span class="m" style="font-size:13px">касания через 1, 3 и 6 дней</span>`}</div>`;
+  }
+  // поля заявки (блок 9)
+  const draft = state.drafts[r.ft] || {};
+  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${p.fields.map(fd => {
+    const v = fd.key in draft ? draft[fd.key] : f[fd.key], dis = (refused || (!mine && !pool)) ? " disabled" : "";
+    if (fd.kind === "bool") return `<div class="f cb"><label><input type="checkbox" name="${esc(fd.key)}"${v ? " checked" : ""}${dis}> ${esc(fd.title)}</label></div>`;
+    if (fd.kind === "longtext") return `<div class="f w"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><textarea id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}"${dis}>${esc(v || "")}</textarea></div>`;
+    return `<div class="f"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><input id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}" value="${esc(v || "")}"${dis}></div>`;
+  }).join("")}</div></form></div>`;
+  if (refused) html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
+  if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
+    html += `<div class="blk"><h4>Руководитель</h4><div class="line"><select class="inp" id="assignto" style="width:auto"><option value="">Передать менеджеру…</option>${(state.staffList || []).filter(s => s.active && s.login !== r.owner).map(s => `<option value="${esc(s.login)}">${esc(s.login)}${s.office ? " · " + esc(s.office) : ""}</option>`).join("")}</select><button class="btn sm" type="button" id="assign">Передать</button>${pool ? "" : '<button class="btn sm" type="button" id="topool">Вернуть в пул</button>'}</div></div>`;
+  }
+  html += `<div class="blk"><h4>История</h4>${state.journal.slice().reverse().map(j => `<div class="jr">${esc(when(j.at))} · ${esc(j.actor)} · ${esc(JOURNAL[j.command] || j.command)}</div>`).join("") || '<div class="jr">Пусто</div>'}</div>`;
+  html += `</div><div class="foot"><span id="saved">Отметки и контакт сохраняются сразу</span>${!refused && (mine || pool) ? ((pool && ME.role === "manager") ? "" : '<button class="btn" type="button" id="refuse">Отказ</button>') + '<button class="btn pri" type="button" id="savefields">Сохранить карточку</button>' : ""}</div>`;
+  // перерисовка открытой карточки не сбрасывает фокус: возвращаем его на тот же элемент по id
+  const keep = focusKey(document.activeElement);
+  $("#card").innerHTML = html;
+  if (keep) { const el = $("#card").querySelector(keep); (el && !el.disabled ? el : $("#close")).focus(); }
+}
+// Команды по карточке идут по очереди: каждая берёт revision из ответа предыдущей (ревью Codex 15.12, P2).
+let queue = Promise.resolve();
+// Все команды страницы — открытая карточка, «Забрать» в пуле, «Готово» в «Сегодня» — идут через одну
+// очередь, а блокировка lost проверяется в момент выполнения (ревью Codex r5, P2).
+function enqueue(ft, name, payload, okMsg) {
+  if (lost[ft]) { toast("Сначала повторите действие, на которое не пришёл ответ", true); return; }
+  queue = queue.then(() => runAct(ft, name, payload, okMsg)).catch(() => {});
+  return queue;
+}
+function act(name, payload, okMsg) {
+  const ft = state.cardData && state.cardData.ft;
+  if (ft) return enqueue(ft, name, payload, okMsg);
+}
+// «Повторить»: ровно тот же запрос (тело и command_id) — сервер отдаст сохранённый итог,
+// если команда уже выполнилась, и выполнит один раз, если нет.
+function retryLost(ft) {
+  const L = lost[ft]; if (!L) return;
+  queue = queue.then(async () => {
+    try { await command(L.name, ft, L.body, L.id); delete lost[ft]; afterOk(ft, L.name, L.body); if (L.okMsg) toast(L.okMsg); }
+    catch (e) { if (e.status) { delete lost[ft]; toast(errText(e), true); } else toast("Связи всё ещё нет", true); }
+    if (state.open === ft) await openCard(ft, {keepFocus: true});
+    load();
+  }).catch(() => {});
+}
+// Команда, на которую не дошёл ответ даже после повторов: карточка ждёт «Повторить» с тем же
+// телом и command_id, другие действия по ней закрыты — иначе новая revision дала бы второй запуск
+// (ревью Codex r2/r3, P2).
+const lost = {};
+// Снять из черновика только то, что ушло на сервер: дописанное во время сохранения остаётся.
+function dropSent(draft, sent) {
+  if (!draft) return;
+  Object.keys(sent).forEach(k => { const v = draft[k]; if (k in draft && (typeof v === "boolean" ? v : String(v).trim()) === sent[k]) delete draft[k]; });
+}
+// Успех команды: снять из черновика отправленное (общий путь для обычного действия и «Повторить»).
+function afterOk(ft, name, body) {
+  if (name !== "update_fields") return;
+  // сервер подтвердил значения: кладём их в карточку до снятия черновика — иначе при сбое
+  // перечитывания перерисовка вернула бы старые (ревью Codex r5, P2)
+  if (state.cardData && state.cardData.ft === ft) state.cardData.fields = Object.assign({}, state.cardData.fields || {}, body.fields || {});
+  dropSent(state.drafts[ft], body.fields || {});
+  if (state.drafts[ft] && !Object.keys(state.drafts[ft]).length) delete state.drafts[ft];
+}
+async function runAct(ft, name, payload, okMsg) {
+  // уже стоявшие в очереди действия не идут, пока результат прошлого неизвестен (ревью Codex r4, P2)
+  if (lost[ft]) { toast("Сначала повторите действие, на которое не пришёл ответ", true); return; }
+  let full = payload || {};
+  try {
+    // чтение revision — внутри try: заявку забрали или нет связи → тост и обновление списка (ревью Codex r6)
+    const rev = state.cardData && state.cardData.ft === ft ? state.cardData.revision : (await get("/request/" + encodeURIComponent(ft))).revision;
+    full = Object.assign({revision: rev}, payload || {});
+    const after = await command(name, ft, full);
+    if (state.cardData && state.cardData.ft === ft && after && after.revision != null) state.cardData.revision = after.revision;
+    afterOk(ft, name, full);
+    if (okMsg) toast(okMsg);
+  } catch (e) {
+    if (!e.status && e.commandId) { lost[ft] = {name, body: full, id: e.commandId, okMsg}; toast("Нет связи: результат неизвестен — нажмите «Повторить»", true); }
+    else if (e.message === "goals_not_met" && name === "move_stage") {
+      // подтверждение относится к ЭТОЙ заявке (ft), а не к той, что открыта сейчас
+      if (confirm("Цель этапа не отмечена. Перейти на следующий этап всё равно?")) return runAct(ft, name, Object.assign({}, payload, {skip_confirmed: true}), okMsg);
+    } else toast(errText(e), true);
+  }
+  if (state.open === ft) await openCard(ft, {keepFocus: true});
+  load();
+}
+// Черновик полей карточки копится при вводе и переживает перерисовку после других действий
+// (ревью Codex 15.12, P2); снимается только успешным «Сохранить карточку».
+function rememberDraft(el) {
+  const form = el.closest("#fields"); if (!form) return;
+  const ft = form.dataset.ft, d = state.drafts[ft] || (state.drafts[ft] = {});
+  d[el.name] = el.type === "checkbox" ? el.checked : el.value;
+}
+function nextContactIso(kind) {
+  const now = new Date(), today = dayKey(now), tmr = dayKey(new Date(now.getTime() + 864e5));
+  if (kind === "hour") return new Date(now.getTime() + 3600e3).toISOString();
+  if (kind === "17") return bishkekIso(today, "17:00");
+  return bishkekIso(tmr, "12:00");
+}
+
+// ---------- новая заявка (окно §5)
+function openNew() {
+  if (newBusy) return;
+  newPending = null; newGen++;
+  const prods = META.products;
+  const body = `<div class="grid2">
+    <div class="f"><label for="nprod">Направление</label><select id="nprod" name="product">${prods.map(p => `<option value="${esc(p.key)}">${esc(p.title)}</option>`).join("")}</select></div>
+    <div class="f"><label for="nphone">Телефон</label><input id="nphone" name="phone" inputmode="tel" required placeholder="+996 …"></div>
+    <div class="f"><label for="nsrc">Источник</label><select id="nsrc" name="source"><option value=""></option>${META.sources.map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
+    <div class="f"><label for="nhot">Горячесть</label><select id="nhot" name="hotness"><option value=""></option>${META.hotness.map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
+    </div><div id="nfields" class="grid2" style="margin-top:10px"></div>
+    <div class="f cb" style="margin-top:12px"><label><input type="checkbox" id="ntake"> Сразу взять себе, без пула</label></div>`;
+  $("#newbody").innerHTML = body; $("#newmsg").textContent = "";
+  const drawFields = () => {
+    const p = product($("#nprod").value);
+    $("#nfields").innerHTML = p.fields.map(fd => fd.kind === "bool"
+      ? `<div class="f cb"><label><input type="checkbox" name="f_${esc(fd.key)}"> ${esc(fd.title)}</label></div>`
+      : `<div class="f${fd.kind === "longtext" ? " w" : ""}"><label for="nf-${esc(fd.key)}">${esc(fd.title)}</label>${fd.kind === "longtext" ? `<textarea id="nf-${esc(fd.key)}" name="f_${esc(fd.key)}" maxlength="${fd.max_len}"></textarea>` : `<input id="nf-${esc(fd.key)}" name="f_${esc(fd.key)}" maxlength="${fd.max_len}">`}</div>`).join("");
+  };
+  $("#nprod").onchange = drawFields; drawFields();
+  $("#newdlg").showModal();
+}
+// Создание: одна отправка за раз; после сбоя сети повтор идёт тем же command_id, пока форму не правят
+// (ревью Codex 15.12, P2) — иначе вторая попытка может создать вторую заявку.
+let newPending = null, newBusy = false, newGen = 0;
+// Пока создание в пути, форму не закрыть и не открыть заново: ответ относится к ней.
+$("#newdlg").addEventListener("cancel", e => { if (newBusy) e.preventDefault(); });
+$("#newform").addEventListener("input", () => { newPending = null; });
+async function submitNew(ev) {
+  ev.preventDefault();
+  if (newBusy) return;
+  const fd = new FormData($("#newform")), fields = {};
+  const p = product(fd.get("product"));
+  p.fields.forEach(x => { const k = "f_" + x.key;
+    if (x.kind === "bool") { if (fd.get(k)) fields[x.key] = true; }
+    else { const v = (fd.get(k) || "").trim(); if (v) fields[x.key] = v; } });
+  const payload = {product: fd.get("product"), phone: (fd.get("phone") || "").trim(), fields,
+    take_self: $("#ntake").checked};
+  if (fd.get("source")) payload.source = fd.get("source");
+  if (fd.get("hotness")) payload.hotness = fd.get("hotness");
+  const btn = $("#newform button[type=submit]"), gen = newGen;
+  newBusy = true; btn.disabled = true; $("#newcancel").disabled = true; $("#newbody").inert = true;
+  try {
+    const r = await command("create", null, payload, newPending || undefined);
+    newPending = null;
+    if (gen === newGen) $("#newdlg").close();
+    toast((r.owner ? "Заявка ваша: " : "Заявка в пуле: ") + r.ft);
+    load();
+  } catch (e) { newPending = e.status ? null : e.commandId; $("#newmsg").textContent = errText(e); }
+  finally { newBusy = false; btn.disabled = false; $("#newcancel").disabled = false; $("#newbody").inert = false; }
+}
+
+// ---------- события
+document.addEventListener("click", async e => {
+  const t = e.target;
+  const claim = t.closest("[data-claim]");
+  if (claim) {
+    e.stopPropagation();
+    const ft = claim.dataset.claim;
+    return enqueue(ft, "claim", {}, "Заявка ваша: " + ft);
+  }
+  const touch = t.closest("[data-touch]");
+  if (touch) {
+    const ft = touch.dataset.touch;
+    return enqueue(ft, "touch_done", {n: +touch.dataset.n}, "Касание выполнено");
+  }
+  const row = t.closest("tr[data-ft]"); if (row) { openCard(row.dataset.ft); return; }
+  const op = t.closest("[data-open]"); if (op) { openCard(op.dataset.open); return; }
+  if (!state.cardData || !t.closest("#card")) return;
+  if (t.id === "close") return closeCard();
+  if (t.id === "retrylost") return retryLost(state.cardData.ft);
+  const mv = t.closest("[data-move]"); if (mv && !mv.disabled) return act("move_stage", {to: mv.dataset.move}, "Этап изменён");
+  const q = t.closest("[data-q]"); if (q) return act("set_next_contact", {at: nextContactIso(q.dataset.q)}, "Сохранено");
+  const un = t.closest("[data-undo]"); if (un) return act("touch_undo", {n: +un.dataset.undo}, "Касание возвращено");
+  if (t.id === "silent") return act("client_silent", {}, "Касания назначены: через 1, 3 и 6 дней");
+  if (t.id === "back") return act("client_back", {}, "Клиент вернулся");
+  if (t.id === "topool") return act("return_to_pool", {}, "Заявка в пуле");
+  if (t.id === "assign") { const to = $("#assignto").value; if (to) return act("assign", {login: to}, "Передана: " + to); return; }
+  if (t.id === "refuse") { $("#refreason").innerHTML = META.refusal_reasons.map(x => `<option>${esc(x)}</option>`).join(""); $("#refdlg").showModal(); return; }
+  if (t.id === "savefields") {
+    const form = $("#fields"), cur = state.cardData.fields || {}, out = {};
+    product(state.cardData.product).fields.forEach(fd => {
+      const el = form.elements[fd.key]; if (!el) return;
+      const v = fd.kind === "bool" ? el.checked : el.value.trim();
+      if ((cur[fd.key] ?? (fd.kind === "bool" ? false : "")) !== v) out[fd.key] = v;
+    });
+    if (!Object.keys(out).length) { toast("Изменений нет"); return; }
+    return act("update_fields", {fields: out}, "Сохранено");
+  }
+});
+document.addEventListener("change", e => {
+  const t = e.target; if (!state.cardData || !t.closest("#card")) return;
+  if (t.id === "nc") {
+    if (!t.value) return act("set_next_contact", {at: null}, "Контакт снят");
+    const [d, tm] = t.value.split("T"); return act("set_next_contact", {at: bishkekIso(d, tm)}, "Сохранено");
+  }
+  if (t.dataset.item !== undefined) {
+    const stage = state.cardData.stage;
+    return act("toggle_check", {stage, item: t.dataset.item === "goal" ? "goal" : +t.dataset.item, value: t.checked});
+  }
+});
+$("#refform").addEventListener("submit", ev => { ev.preventDefault(); $("#refdlg").close(); act("refuse", {reason: $("#refreason").value}, "Заявка закрыта: отказ"); });
+$("#refcancel").onclick = () => $("#refdlg").close();
+$("#newform").addEventListener("submit", submitNew);
+$("#newcancel").onclick = () => $("#newdlg").close();
+$("#add").onclick = openNew;
+$("#scrim").onclick = closeCard;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && state.open && !document.querySelector("dialog[open]")) closeCard(); });
+const seg = (id, set) => $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); set(b.dataset.v); });
+seg("#dir", v => { state.dir = v; load(); });
+seg("#who", v => { state.who = v; load(); });
+seg("#view", v => { state.view = v; localStorage.setItem("crm.view", v); render(); });
+let qt; $("#q").oninput = e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 250); };
+$("#office").onchange = e => { state.office = e.target.value; load(); };
+document.addEventListener("click", async e => {   // «Команда»
+  if (e.target.matches("[data-save-staff]")) {
+    const tr = e.target.closest("tr"), g = k => tr.querySelector(`[data-k="${k}"]`);
+    const sent = {role: g("role").value, office: g("office").value, active: g("active").checked};
+    try { await post("/staff", Object.assign({login: tr.dataset.login}, sent));
+      const d = state.teamEdits[tr.dataset.login];
+      if (d) { Object.keys(sent).forEach(k => { if (k in d && d[k] === sent[k]) delete d[k]; }); if (!Object.keys(d).length) delete state.teamEdits[tr.dataset.login]; }
+      toast("Сохранено"); }
+    catch (err) { toast(errText(err), true); }
+    load();
+  }
+  if (e.target.id === "nstaff") {
+    const sent = {login: $("#nlogin").value, role: $("#nrole").value, office: $("#noffice").value};
+    try { await post("/staff", {login: sent.login.trim(), role: sent.role, office: sent.office.trim(), active: true});
+      const d = state.teamEdits["+new"];
+      if (d) { Object.keys(sent).forEach(k => { if (k in d && d[k] === sent[k]) delete d[k]; }); if (!Object.keys(d).length) delete state.teamEdits["+new"]; }
+      toast("Доступ выдан"); }
+    catch (err) { toast(errText(err), true); }
+    load();
+  }
+});
+// Ввод: черновик карточки и несохранённые правки «Команды» переживают перерисовку.
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.closest("#fields")) return rememberDraft(t);
+  const tr = t.closest("tr[data-login]");
+  if (tr && t.dataset.k) { const d = state.teamEdits[tr.dataset.login] || (state.teamEdits[tr.dataset.login] = {});
+    d[t.dataset.k] = t.type === "checkbox" ? t.checked : t.value; return; }
+  if (["nlogin", "nrole", "noffice"].includes(t.id)) {
+    const d = state.teamEdits["+new"] || (state.teamEdits["+new"] = {}); d[t.id.slice(1)] = t.value; }
+});
+window.addEventListener("hashchange", route);
+$("#view").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
+
+// ---------- старт
+(async () => {
+  try {
+    META = await get("/meta"); CSRF = META.csrf; ME = META.actor;
+    const ROLE = {admin: "Админ", founder: "Учредитель", manager: "Менеджер"};
+    $("#role").textContent = [ROLE[ME.role] || ME.role, ME.login, ME.office].filter(Boolean).join(" · ");
+    try { const s = await get("/staff"); state.staffList = s.items;
+      [...new Set(s.items.map(x => x.office).filter(Boolean))].forEach(o => $("#office").insertAdjacentHTML("beforeend", `<option>${esc(o)}</option>`)); } catch (_) {}
+    route();
+  } catch (e) { if (e.message !== "login") status("Нет доступа к разделу: " + errText(e), true); }
+  setInterval(tick, 1000);
+  // Фон обновляет только доску и «Сегодня»: в «Команде» идёт редактирование (ревью Codex 15.12, P2).
+  setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && (state.tab === "board" || state.tab === "today")) load(); }, 20000);
+})();
+})();
+</script>
+</body>
+</html>

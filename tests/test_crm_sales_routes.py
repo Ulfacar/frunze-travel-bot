@@ -84,10 +84,11 @@ def test_off_everything_404_even_without_login(env, monkeypatch):
     anon = TestClient(main.app, base_url="https://testserver")
     admin = login("admin")
     for c in (anon, admin):
-        for path in ("/meta", "/board", "/today", "/request/FT-0001", "/request/FT-0001/journal"):
+        for path in ("/meta", "/board", "/today", "/staff", "/request/FT-0001", "/request/FT-0001/journal"):
             assert c.get(API + path).status_code == 404, path
         for path in ("/command", "/next-ft", "/staff"):
             assert c.post(API + path, json={}).status_code == 404, path
+        assert c.get("/admin/sales", follow_redirects=False).status_code == 404
 
 
 def test_off_does_not_touch_login_session(env, monkeypatch):
@@ -220,3 +221,33 @@ def test_today_route_scoped_to_actor(team):
     assert team.get(API + "/today", params={"office": "x" * 65}).status_code == 422
     assert TestClient(main.app, base_url="https://testserver").get(API + "/today").status_code == 401
     assert login("eliza").get(API + "/today").status_code == 403
+
+
+def test_sales_page_gate_and_headers(team):
+    """Экран раздела: вход → страница входа, без профиля → 403, с профилем → страница с CSP."""
+    anon = TestClient(main.app, base_url="https://testserver")
+    r = anon.get("/admin/sales", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin/login"
+    assert login("eliza").get("/admin/sales").status_code == 403
+    r = login("ademi").get("/admin/sales")
+    assert r.status_code == 200 and "Frunze CRM" in r.text and API in r.text
+    csp = r.headers["content-security-policy"]
+    script_src = next(d.strip() for d in csp.split(";") if d.strip().startswith("script-src"))
+    assert "frame-ancestors 'none'" in csp and "unsafe-inline" not in script_src
+    assert r.headers["cache-control"] == "no-store"
+    # скрипт — по одноразовому nonce, тот же в заголовке и в теге; у второго запроса другой
+    import re
+    nonce = re.search(r"script-src 'nonce-([^']+)'", csp).group(1)
+    assert f'<script nonce="{nonce}">' in r.text and "__CSP_NONCE__" not in r.text
+    again = login("ademi").get("/admin/sales").headers["content-security-policy"]
+    assert nonce not in again
+
+
+def test_staff_list_read_for_all_edit_for_admin(team):
+    body = login("ademi").get(API + "/staff").json()
+    assert body["can_edit"] is False
+    assert [(x["login"], x["role"], x["office"]) for x in body["items"]] == [("ademi", "manager", "Офис 1"),
+                                                                           ("medina", "manager", "Офис 2")]
+    assert set(body["items"][0]) == {"login", "role", "office", "active"}
+    assert team.get(API + "/staff").json()["can_edit"] is True
+    assert login("eliza").get(API + "/staff").status_code == 403

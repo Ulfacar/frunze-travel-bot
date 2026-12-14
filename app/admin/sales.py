@@ -8,9 +8,10 @@
 from __future__ import annotations
 
 import secrets
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import app.admin.router as ar
 from app.config import settings
@@ -20,6 +21,7 @@ from app.crm_sales import service as S
 from app.crm_sales import today as T
 
 PREFIX = "/sales/api"
+PAGE_FILE = Path(__file__).with_name("sales_page.html")
 MAX_BODY = 32 * 1024
 CSRF_KEY = "sales_csrf"
 
@@ -113,6 +115,7 @@ async def sales_meta(request: Request):
                      for p in FN.PRODUCTS],
         "sources": list(FN.SOURCES), "hotness": list(FN.HOTNESS),
         "refusal_reasons": list(FN.REFUSAL_REASONS), "pool_minutes": 15,
+        "fifteen": FN.FIFTEEN_MINUTES_ITEM,
     })
 
 
@@ -195,6 +198,15 @@ async def sales_next_ft(request: Request):
         await session.close()
 
 
+@api.get("/staff")
+async def sales_staff_list(request: Request):
+    session, actor = await _gate(request)
+    try:
+        return _ok({"items": await S.list_staff(session, actor), "can_edit": actor.role == "admin"})
+    finally:
+        await session.close()
+
+
 @api.post("/staff")
 async def sales_staff(request: Request):
     session, actor = await _gate(request)
@@ -211,3 +223,34 @@ async def sales_staff(request: Request):
         return _err(exc)
     finally:
         await session.close()
+
+
+# ---------------------------------------------------------------- экран раздела
+
+page = APIRouter(tags=["sales"])
+
+
+@page.get("/admin/sales")
+async def sales_page(request: Request):
+    """Экран CRM продаж (вид «Сетка» + пул «Табло», решение Алана 15.12): одна страница поверх API.
+
+    Тот же порядок, что у API: тумблер (OFF → 404 до чтения сессии) → вход (→ страница входа) →
+    профиль раздела (→ 403). Данные страница берёт только через `/admin/sales/api/*`.
+    """
+    if not await _enabled():
+        raise HTTPException(404)
+    if not ar.current_manager(request):
+        return RedirectResponse("/admin/login", status_code=303)
+    session, _actor = await _gate(request)
+    await session.close()
+    # Скрипт страницы — только по одноразовому nonce: внедрённый в данные <script> не выполнится
+    # (ревью Codex 15.12, P3: 'unsafe-inline' в script-src снимал защиту CSP).
+    nonce = secrets.token_urlsafe(18)
+    html = PAGE_FILE.read_text(encoding="utf-8").replace("__CSP_NONCE__", nonce)
+    return HTMLResponse(html, headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": (f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline' "
+                                    "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+                                    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+                                    "base-uri 'none'; form-action 'none'"),
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"})

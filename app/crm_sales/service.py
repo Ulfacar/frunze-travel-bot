@@ -703,3 +703,13 @@ async def upsert_staff(session: AsyncSession, actor: SalesActor, login: str, *, 
     else:
         staff.role, staff.office, staff.active = role, office, active
     await session.commit()
+
+
+async def list_staff(session: AsyncSession, actor: SalesActor) -> list[dict]:
+    """Сотрудники раздела для вкладки «Команда» (screens.md §9): видят все с профилем, меняет админ.
+
+    Только логин, роль, офис и активность — процентов и денег здесь нет (шаг 3).
+    """
+    rows = (await session.scalars(select(SalesStaff).order_by(SalesStaff.login))).all()
+    return [{"login": s.login, "role": s.role, "office": s.office or "", "active": bool(s.active)}
+            for s in rows]
