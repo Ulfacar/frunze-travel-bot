@@ -19,7 +19,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, or_, select, text, update
 
 log = logging.getLogger(__name__)
 
@@ -103,11 +103,14 @@ async def intake(items: list[tuple[str, dict]]) -> list:
                 stmt = (_insert(table).values(
                     provider=PROVIDER, account_scope=str(bot_id or "")[:190],
                     external_event_id=event_id(raw), channel="whatsapp",
-                    conv_key=conv_key(bot_id, raw), status="received", error_class="",
-                    received_at=_now())
+                    conv_key=conv_key(bot_id, raw), status="received", error_class="")
+                    # received_at — часами БД (server_default now()), как и messages.created_at:
+                    # одна точность и один источник времени для сравнения в стороже.
                     .on_conflict_do_nothing(
                         index_elements=["provider", "account_scope", "external_event_id"],
-                        index_where=table.c.external_event_id != "")
+                        # Литерал, ровно как предикат индекса: параметр PG не сопоставит
+                        # с частичным индексом в generic plan (ревью Codex 14.12).
+                        index_where=text("external_event_id <> ''"))
                     .returning(table.c.id))
                 row_id = (await session.execute(stmt)).scalar_one_or_none()
                 results.append(DUPLICATE if row_id is None else row_id)

@@ -23,6 +23,9 @@ from app.config import settings
 
 COOKIE = '__Host-frunze_crm'
 SCHEMA = 'inbox_watch_0044'
+# 0044 добавляет только колонки сторожа inbox бота; CRM их не читает. Выкат кода без
+# миграции (тумблер wappi_inbox_enabled OFF) не должен останавливать CRM (ревью Codex 14.12).
+COMPATIBLE_SCHEMAS = frozenset({'e6_sop_review_evidence_0043', SCHEMA})
 NATIVE_MODULES = frozenset({
     'contracts', 'precontract', 'workday', 'kg_actual_dates', 'kg_answers',
     'kg_applicant_history', 'kg_applicant_profiles', 'kg_applications',
@@ -244,7 +247,7 @@ async def _bot_data_ready(get_sessionmaker):
     """Fail closed unless this process sees the migrated bot database and the bot's Redis."""
     async with get_sessionmaker()() as session:
         version = await session.scalar(text('SELECT version_num FROM alembic_version'))
-        if version != SCHEMA:
+        if version not in COMPATIBLE_SCHEMAS:
             raise RuntimeError('Bot database schema is not current for the CRM')
         await session.execute(text('SELECT id FROM conversations LIMIT 1'))
         if session.bind.dialect.name == 'postgresql':
@@ -278,7 +281,7 @@ def create_app(*, test_sqlite=False):
         # Read-only readiness. Schema/bootstrap is an explicit separate command.
         async with get_sessionmaker()() as session:
             version = await session.scalar(text('SELECT version_num FROM alembic_version'))
-            if version != SCHEMA:
+            if version not in COMPATIBLE_SCHEMAS:
                 raise RuntimeError('Dedicated CRM schema is not current')
             from app.crm_intake import CrmBootstrap
             marker = await session.get(CrmBootstrap, 'standalone-v1')

@@ -406,3 +406,124 @@ def test_migration_upgrade_downgrade_sqlite(tmp_path, monkeypatch):
     assert "conv_key" not in cols
     command.upgrade(cfg, "head")
     engine.dispose()
+
+
+# --- ревью диффа Codex 14.12: настоящие сбои, а не подмена функции ------------------------
+
+def _real_now():
+    return datetime.now(timezone.utc)
+
+
+def test_webhook_commit_failure_rolls_back_whole_batch(sqlite_sm, monkeypatch):
+    from sqlalchemy.ext.asyncio import AsyncSession
+    channel = _wire(monkeypatch)
+    _on()
+    parsed = []
+    original_parse = type(channel).parse
+
+    async def parse(self, raw):
+        parsed.append(raw["id"])
+        return await original_parse(self, raw)
+    monkeypatch.setattr(type(channel), "parse", parse)
+
+    async def failing_commit(self):
+        raise RuntimeError("commit lost")
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+    r = _post(_wrapped(_incoming("c1"), _incoming("c2")))
+    monkeypatch.undo()
+    assert r.status_code == 503 and parsed == []
+    assert asyncio.run(_rows(sqlite_sm)) == []        # откат всей пачки
+
+
+def test_webhook_commit_succeeded_ack_lost_then_signal(sqlite_sm, monkeypatch, alerts):
+    from sqlalchemy.ext.asyncio import AsyncSession
+    sent, _ = alerts
+    _wire(monkeypatch)
+    _on()
+    calls = _count_handles(monkeypatch)
+    original_commit = AsyncSession.commit
+    state = {"armed": True}
+
+    async def commit_then_lose_ack(self):
+        await original_commit(self)
+        if state["armed"]:
+            state["armed"] = False
+            raise ConnectionError("ack lost after COMMIT")
+    monkeypatch.setattr(AsyncSession, "commit", commit_then_lose_ack)
+    batch = _wrapped(_incoming("u1", "a"), _incoming("u2", "b"))
+    assert _post(batch).status_code == 503
+    rows = asyncio.run(_rows(sqlite_sm))
+    assert [r.status for r in rows] == ["received", "received"] and calls == []
+    main._seen_wappi_ids.clear()
+    assert _post(batch).json()["handled"] == 0        # повтор отсечён дедупом
+    asyncio.run(wappi_inbox.watch_once(_real_now() + timedelta(minutes=11)))
+    assert len(sent) == 1 and "2 сообщ." in sent[0]   # и не потерян молча
+
+
+def test_webhook_final_update_failure_keeps_received(sqlite_sm, monkeypatch):
+    _wire(monkeypatch)
+    _on()
+
+    def broken_update(*a, **kw):
+        raise RuntimeError("update failed")
+    monkeypatch.setattr(wappi_inbox, "update", broken_update)
+    assert _post(_wrapped(_incoming("w1", "a"))).json() == {"ok": True, "handled": 1}
+    assert [r.status for r in asyncio.run(_rows(sqlite_sm))] == ["received"]
+
+
+def test_webhook_error_mid_batch_all_three_signalled(sqlite_sm, monkeypatch, alerts):
+    sent, _ = alerts
+    _wire(monkeypatch)
+    _on()
+
+    async def failing_first(self, msg):
+        if msg.text == "x":
+            raise RuntimeError("boom")
+    monkeypatch.setattr(main.Orchestrator, "handle", failing_first)
+    client = TestClient(main.app, raise_server_exceptions=False)
+    client.post("/webhook/wappi", json=_wrapped(_incoming("m1", "x"), _incoming("m2", "y"),
+                                                _incoming("m3", "z")))
+    asyncio.run(wappi_inbox.watch_once(_real_now() + timedelta(minutes=11)))
+    assert len(sent) == 1 and "3 сообщ." in sent[0] and "error 1" in sent[0] and "received 2" in sent[0]
+
+
+def test_same_second_reply_via_real_store_is_proof(sqlite_sm, alerts):
+    """received_at и messages.created_at — часами БД одной точности (ревью Codex п.3)."""
+    from app.integrations.panel.store import PostgresConversationStore
+    sent, _ = alerts
+    _on()
+    asyncio.run(wappi_inbox.intake([(BOT_ID, _incoming("s1"))]))
+    store = PostgresConversationStore(sqlite_sm)
+    asyncio.run(store.add_message(KEY, "bot", "ответ", channel="whatsapp", bot_id=BOT_ID,
+                                  status="sent", provider_msg_id="wappi-1"))
+    asyncio.run(wappi_inbox.watch_once(_real_now() + timedelta(minutes=11)))
+    assert sent == [] and asyncio.run(_rows(sqlite_sm))[0].status == "answered"
+
+
+@pytest.mark.parametrize("version", ["e6_sop_review_evidence_0043", "inbox_watch_0044"])
+def test_crm_accepts_schema_before_and_after_inbox_migration(tmp_path, monkeypatch, version):
+    """Выкат кода без миграции 0044 (тумблер OFF) не останавливает CRM."""
+    from app import crm_main
+    from app.core import state as state_mod
+    engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'crm.db').as_posix()}",
+                                 poolclass=NullPool)
+
+    async def prepare():
+        async with engine.begin() as conn:
+            await conn.run_sync(crm_db.Base.metadata.create_all)
+            await conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(64) PRIMARY KEY)"))
+            await conn.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": version})
+    asyncio.run(prepare())
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+
+    class Redis:
+        async def ping(self):
+            return True
+    monkeypatch.setattr(state_mod, "get_state_store", lambda: Redis())
+    asyncio.run(crm_main._bot_data_ready(lambda: sm))
+    asyncio.run(engine.dispose())
+
+
+def test_crm_rejects_unknown_schema():
+    from app import crm_main
+    assert "e6_actual_anchor_events_0042" not in crm_main.COMPATIBLE_SCHEMAS
