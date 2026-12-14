@@ -1,0 +1,91 @@
+"""Схема полей заявки CRM продаж по продукту (screens.md §4.5–4.6, шаг 1).
+
+Белый список: `update_fields` принимает только ключи схемы продукта. Служебные свойства
+(этап, владелец, статус, номер) здесь не живут — у них свои команды. Паспортных полей и
+списков пассажиров в шаге 1 нет (они придут с договором, шаг 3).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+FIELDS_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    title: str
+    kind: str = "text"      # text | longtext | bool
+    max_len: int = 200
+
+
+COMMON: tuple[Field, ...] = (
+    Field("name", "Имя", max_len=120),
+    Field("ad", "Реклама", max_len=120),
+    Field("destination", "Куда", max_len=120),
+    Field("people", "Человек", max_len=80),
+    Field("depart", "Вылет", max_len=40),
+    Field("return", "Возвращение", max_len=40),
+    Field("budget", "Бюджет", max_len=80),
+    Field("birthday", "День рождения", max_len=20),
+    Field("essence", "Суть запроса", "longtext", 2000),
+    Field("next_step", "Следующий шаг", "longtext", 1000),
+)
+
+BY_PRODUCT: dict[str, tuple[Field, ...]] = {
+    "tour": COMMON + (
+        Field("selection_url", "Ссылка на подборку", max_len=500),
+        Field("hotel", "Выбранный отель", max_len=200),
+    ),
+    "tickets": COMMON + (
+        Field("origin", "Откуда", max_len=120),
+        Field("route", "Маршрут", max_len=200),
+        Field("baggage", "Багаж", max_len=80),
+        Field("flight", "Авиакомпания и рейс", max_len=120),
+        Field("pnr", "Номер билета или PNR", max_len=40),
+    ),
+    "insurance": COMMON + (
+        Field("purpose", "Цель поездки", max_len=80),
+        Field("coverage", "Покрытие", max_len=80),
+        Field("insurer", "Страховая", max_len=120),
+        Field("policy_no", "Номер полиса", max_len=60),
+        Field("annual", "Годовой полис", "bool"),
+    ),
+}
+
+
+class FieldsError(ValueError):
+    """Недопустимый ключ или значение поля — ответ 422."""
+
+
+def schema(product: str) -> tuple[Field, ...]:
+    try:
+        return BY_PRODUCT[product]
+    except KeyError:
+        raise FieldsError(f"unknown product {product!r}") from None
+
+
+def clean(product: str, values: dict) -> dict:
+    """Проверить и нормализовать изменения полей. Чужой ключ, тип или длина — FieldsError."""
+    if not isinstance(values, dict):
+        raise FieldsError("fields must be an object")
+    known = {f.key: f for f in schema(product)}
+    out: dict = {}
+    for key, value in values.items():
+        f = known.get(key)
+        if f is None:
+            raise FieldsError(f"unknown field {key!r}")
+        if f.kind == "bool":
+            if not isinstance(value, bool):
+                raise FieldsError(f"field {key!r} must be boolean")
+            out[key] = value
+            continue
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise FieldsError(f"field {key!r} must be text")
+        value = value.strip()
+        if len(value) > f.max_len:
+            raise FieldsError(f"field {key!r} is longer than {f.max_len}")
+        out[key] = value
+    return out

@@ -44,7 +44,7 @@ def test_up_down_up_keeps_old_schema_and_matches_metadata(config):  # noqa: F811
     "INSERT INTO sales_staff (login, role) VALUES ('ademi', 'manager')",
     "INSERT INTO contacts (id) VALUES (1); INSERT INTO requests (id, request_id, contact_id, direction, status) "
     "VALUES (1, 'r1', 1, 'sales_tour', 'new'); INSERT INTO sales_requests (request_id, ft_number, product, "
-    "sales_stage, funnel_version, fields) VALUES (1, 'FT-0001', 'tour', 'new', 1, '{}')",
+    "sales_stage, funnel_version, fields, checks) VALUES (1, 'FT-0001', 'tour', 'new', 1, '{}', '{}')",
 ])
 def test_downgrade_refused_with_sales_data(config, seed):  # noqa: F811
     command.upgrade(config, CURRENT)

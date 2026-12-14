@@ -37,6 +37,7 @@ def upgrade():
         sa.Column('next_contact_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('refusal_reason', sa.String(64), nullable=False, server_default=''),
         sa.Column('fields', sa.JSON(), nullable=False),
+        sa.Column('checks', sa.JSON(), nullable=False),
         sa.Column('fields_version', sa.Integer(), nullable=False, server_default='1'),
         sa.Column('revision', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('created_by', sa.String(64), nullable=False, server_default=''),
@@ -54,7 +55,7 @@ def upgrade():
     op.create_table(
         'sales_request_events',
         sa.Column('id', sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column('request_id', sa.Integer(), sa.ForeignKey('requests.id'), nullable=False),
+        sa.Column('request_id', sa.Integer(), sa.ForeignKey('requests.id'), nullable=True),
         sa.Column('actor', sa.String(64), nullable=False),
         sa.Column('command', sa.String(32), nullable=False),
         sa.Column('command_id', sa.String(64), nullable=False, unique=True),

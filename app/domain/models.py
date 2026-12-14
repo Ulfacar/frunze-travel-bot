@@ -140,6 +140,8 @@ class SalesRequest(DomainBase):
     next_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     refusal_reason: Mapped[str] = mapped_column(String(64), default="", server_default="")
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Отметки чек-листа по этапам: {stage_key: {"items": [индексы], "goal": bool}}.
+    checks: Mapped[dict] = mapped_column(JSON, default=dict)
     fields_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_by: Mapped[str] = mapped_column(String(64), default="", server_default="")
@@ -166,7 +168,8 @@ class SalesRequestEvent(DomainBase):
     __tablename__ = "sales_request_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), index=True)
+    # NULL — команда без заявки (ручной следующий номер FT).
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("requests.id"), nullable=True, index=True)
     actor: Mapped[str] = mapped_column(String(64))
     command: Mapped[str] = mapped_column(String(32))
     command_id: Mapped[str] = mapped_column(String(64), unique=True)
