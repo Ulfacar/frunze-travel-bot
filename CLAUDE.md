@@ -196,6 +196,12 @@ scripts/ci/vps.sh status [ref]           # итог: 0 ok, 1 fail, 2 идёт, 3
     поиск отдаёт 403: истёк `TOURVISOR_JWT` (живёт ~2 недели). В этом репозитории его кода нет.
   - Стек `frunze-crm` (отдельная CRM) — поднят, домена нет, не используется.
   - vape-бот (`vapeshop.duckdns.org`) удалён 14.12 по слову Алана; бэкап в `/root/backups/vape-bot-*.tar.gz`.
+  - 14.12 по слову Алана снесено всё постороннее: служба `ai-office` (крутилась в цикле
+    перезапусков, 287 тыс. раз), пользователи `hacker` и `paperclip`, базы хоста `vape_db`,
+    `skeramos_db`, `asystem_db`, Tailscale, том `asystem`, остановленные контейнеры, старые
+    образы CRM, 12 сиротских томов от ранних PG-прогонов CI, устаревшие STT-задачи cron.
+    Дампы и архивы — `/root/backups/cleanup-20261214-143513/`. Диск 57 → 46 ГБ.
+    Осталось стороннее: почта postfix/dovecot (`venom.local`), веб-консоль на 9090.
   - Снаружи открыты только 22/80/443 (ufw); SSH root — только по ключу. 14.12 добавлен ключ
     коллеги Алана (бэкап прежнего `authorized_keys` в `/root/backups/`).
   - Вебхук Wappi — `https://frunzetravel.kg/webhook/wappi`. С 08.12 по 14.12 Wappi не прислал
