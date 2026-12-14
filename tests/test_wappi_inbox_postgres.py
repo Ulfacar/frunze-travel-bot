@@ -59,7 +59,9 @@ def test_migrated_partial_unique_index_pg(pg_sm):
             ver = await s.scalar(text("SELECT version_num FROM alembic_version"))
         return dict(defs), ver
     defs, ver = asyncio.run(check())
-    assert ver == "inbox_watch_0044"
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    assert ver == ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
     assert "WHERE" in defs["uq_inbox_event_dedup"]
     assert "ix_inbox_events_status_received" in defs
 

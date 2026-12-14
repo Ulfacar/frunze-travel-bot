@@ -1,0 +1,66 @@
+"""Миграция crm_sales_0045: только новые таблицы sales_*, requests не меняется; downgrade бережёт данные."""
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import create_engine, inspect, text
+
+from app.domain.models import DomainBase
+from tests.test_knowledge_migration import config  # noqa: F401
+
+PREVIOUS = 'inbox_watch_0044'
+CURRENT = 'crm_sales_0045'
+TABLES = {'sales_requests', 'sales_staff', 'sales_request_events', 'sales_sequences'}
+
+
+def _old_schema(conn):
+    return dict(conn.execute(text(
+        "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
+        "AND name NOT LIKE '%sales_%'")).all())
+
+
+def test_up_down_up_keeps_old_schema_and_matches_metadata(config):  # noqa: F811
+    command.upgrade(config, PREVIOUS)
+    engine = create_engine(config.get_main_option('sqlalchemy.url'))
+    try:
+        with engine.connect() as conn:
+            before = _old_schema(conn)
+        command.upgrade(config, CURRENT)
+        with engine.connect() as conn:
+            assert TABLES <= set(inspect(conn).get_table_names())
+            assert _old_schema(conn) == before          # requests и прочие таблицы не тронуты
+            assert compare_metadata(MigrationContext.configure(conn, opts={'compare_type': True}),
+                                    DomainBase.metadata) == []
+        command.downgrade(config, PREVIOUS)
+        with engine.connect() as conn:
+            assert not TABLES & set(inspect(conn).get_table_names())
+            assert _old_schema(conn) == before
+        command.upgrade(config, CURRENT)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize('seed', [
+    "INSERT INTO sales_staff (login, role) VALUES ('ademi', 'manager')",
+    "INSERT INTO contacts (id) VALUES (1); INSERT INTO requests (id, request_id, contact_id, direction, status) "
+    "VALUES (1, 'r1', 1, 'sales_tour', 'new'); INSERT INTO sales_requests (request_id, ft_number, product, "
+    "sales_stage, funnel_version, fields) VALUES (1, 'FT-0001', 'tour', 'new', 1, '{}')",
+])
+def test_downgrade_refused_with_sales_data(config, seed):  # noqa: F811
+    command.upgrade(config, CURRENT)
+    engine = create_engine(config.get_main_option('sqlalchemy.url'))
+    try:
+        with engine.begin() as conn:
+            for stmt in seed.split('; '):
+                conn.execute(text(stmt))
+        with pytest.raises(RuntimeError, match='preserve crm sales data'):
+            command.downgrade(config, PREVIOUS)
+        with engine.connect() as conn:
+            assert TABLES <= set(inspect(conn).get_table_names())
+    finally:
+        engine.dispose()
+
+
+def test_offline_downgrade_refused(config, capsys):  # noqa: F811
+    with pytest.raises(RuntimeError, match='offline'):
+        command.downgrade(config, f'{CURRENT}:{PREVIOUS}', sql=True)

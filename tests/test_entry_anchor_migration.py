@@ -23,7 +23,9 @@ def metadata_options(*, include_0043=False):
         inbox = (kind == 'column' and obj.table.name == 'inbox_events' and
                  name in INBOX_WATCH_0044_COLUMNS or
                  kind == 'index' and name == 'ix_inbox_events_status_received')
-        return (sop and not include_0043) or inbox
+        sales = (kind == 'table' and name.startswith('sales_') or
+                 kind == 'index' and obj.table.name.startswith('sales_'))  # 0045, новая CRM продаж
+        return (sop and not include_0043) or inbox or sales
     return dict(compare_type=True, include_object=lambda obj, name, kind, reflected, compare_to:
         not later(obj, name, kind))
 

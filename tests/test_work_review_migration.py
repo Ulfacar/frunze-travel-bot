@@ -24,6 +24,7 @@ def metadata_options():
         not (kind=='table' and name in later or kind=='column' and obj.table.name=='entry_deadline_tasks' and name=='expected_at'
              # 0044 (inbox watch) columns and index
              or kind=='column' and obj.table.name=='inbox_events' and name in INBOX_WATCH_0044_COLUMNS
+             or kind=='table' and name.startswith('sales_') or kind=='index' and obj.table.name.startswith('sales_')
              or kind=='index' and name=='ix_inbox_events_status_received'))
 
 

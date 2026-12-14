@@ -22,10 +22,10 @@ from starlette.staticfiles import StaticFiles
 from app.config import settings
 
 COOKIE = '__Host-frunze_crm'
-SCHEMA = 'inbox_watch_0044'
-# 0044 добавляет только колонки сторожа inbox бота; CRM их не читает. Выкат кода без
-# миграции (тумблер wappi_inbox_enabled OFF) не должен останавливать CRM (ревью Codex 14.12).
-COMPATIBLE_SCHEMAS = frozenset({'e6_sop_review_evidence_0043', SCHEMA})
+SCHEMA = 'crm_sales_0045'
+# 0044 (колонки сторожа inbox бота) и 0045 (новые таблицы sales_* новой CRM продаж) этот
+# процесс не читает. Выкат кода без миграции не должен останавливать CRM (ревью Codex 14.12).
+COMPATIBLE_SCHEMAS = frozenset({'e6_sop_review_evidence_0043', 'inbox_watch_0044', SCHEMA})
 NATIVE_MODULES = frozenset({
     'contracts', 'precontract', 'workday', 'kg_actual_dates', 'kg_answers',
     'kg_applicant_history', 'kg_applicant_profiles', 'kg_applications',

@@ -116,6 +116,75 @@ class Request(DomainBase):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SalesRequest(DomainBase):
+    """Заявка новой CRM продаж (app/crm_sales, миграция crm_sales_0045) — расширение Request 1:1.
+
+    Отдельная таблица, а не колонки `requests`: миграции на проде ставятся вручную, и код со
+    столбцами в модели Request уронил бы `open_request`/bitrix-импорт до миграции. Request модели
+    не меняется; direction CRM-заявки — из пространства sales_* (общий DIRECTIONS не трогается).
+    """
+
+    __tablename__ = "sales_requests"
+
+    request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), primary_key=True)
+    ft_number: Mapped[str] = mapped_column(String(16), unique=True)
+    product: Mapped[str] = mapped_column(String(16))                     # tour | tickets | insurance
+    sales_stage: Mapped[str] = mapped_column(String(32))
+    funnel_version: Mapped[int] = mapped_column(Integer)
+    stage_entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pool_entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    owner_login: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    owner_office: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    source: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    hotness: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    next_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refusal_reason: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    fields_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_by: Mapped[str] = mapped_column(String(64), default="", server_default="")
+
+
+class SalesStaff(DomainBase):
+    """Сотрудник раздела продаж. Логины и пароли — по-прежнему MANAGERS; здесь только роль,
+    офис и активность, читаются на КАЖДОМ запросе (понижение действует сразу)."""
+
+    __tablename__ = "sales_staff"
+    __table_args__ = (CheckConstraint("role IN ('founder','manager')", name="ck_sales_staff_role"),)
+
+    login: Mapped[str] = mapped_column(String(64), primary_key=True)
+    office: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    role: Mapped[str] = mapped_column(String(16), default="manager", server_default="manager")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SalesRequestEvent(DomainBase):
+    """Журнал заявки CRM: только вставка. command_id UNIQUE — идемпотентность команд."""
+
+    __tablename__ = "sales_request_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    command: Mapped[str] = mapped_column(String(32))
+    command_id: Mapped[str] = mapped_column(String(64), unique=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SalesSequence(DomainBase):
+    """Счётчики (номер FT). Выдача — UPDATE … RETURNING в транзакции создания."""
+
+    __tablename__ = "sales_sequences"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    next_value: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class Dialog(DomainBase):
     """A concrete communication-channel thread for a Contact. Holds channel/bot
     identifiers separately from Contact. It is NOT a lead/deal/request and carries
