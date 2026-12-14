@@ -188,6 +188,18 @@ scripts/ci/vps.sh status [ref]           # итог: 0 ok, 1 fail, 2 идёт, 3
 - Стек: docker compose — `app` (uvicorn на 127.0.0.1:8077) + postgres16 + redis7.
   Наружу смотрит **системный** nginx с сертификатом Let's Encrypt, домен `frunzetravel.kg`
   (плюс `app.frunzetravel.kg` под будущее Mini App).
+- **Что ещё живёт на сервере (сверено 14.12.2026):**
+  - `frunze-api.service` (systemd, пользователь `frunze`, порт 9100, `/opt/frunze`) — отдельный
+    августовский проект «Telegram Mini App»: Fastify-прокси к REST API TourVisor + React-фронт
+    (`apps/webapp/dist`). Отвечает за `app.frunzetravel.kg`, а на `frunzetravel.kg` — за корень
+    сайта, `/api/`, `/webhooks/`, `/s/`. Свой Telegram-бот, заделы Didit KYC и Finik. С 14.12
+    поиск отдаёт 403: истёк `TOURVISOR_JWT` (живёт ~2 недели). В этом репозитории его кода нет.
+  - Стек `frunze-crm` (отдельная CRM) — поднят, домена нет, не используется.
+  - vape-бот (`vapeshop.duckdns.org`) удалён 14.12 по слову Алана; бэкап в `/root/backups/vape-bot-*.tar.gz`.
+  - Снаружи открыты только 22/80/443 (ufw); SSH root — только по ключу. 14.12 добавлен ключ
+    коллеги Алана (бэкап прежнего `authorized_keys` в `/root/backups/`).
+  - Вебхук Wappi — `https://frunzetravel.kg/webhook/wappi`. С 08.12 по 14.12 Wappi не прислал
+    ни одного вебхука; 14.12 вернулись только туры, GetVisa молчит.
 - Docker — snap-версия: работает только из `/root` и не читает скрытые файлы,
   поэтому `.env` называется **`prod.env`** и он **вне git** (в нём боевые токены).
 
