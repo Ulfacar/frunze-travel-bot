@@ -178,6 +178,9 @@ def _seen_before(event_id: str) -> bool:
 if settings.admin_enabled:
     from app.admin.router import router as admin_router
     app.include_router(admin_router)
+    # Новая CRM продаж, шаг 1: свой роутер без зависимостей панели, тумблер crm_sales_enabled OFF.
+    from app.admin.sales import api as sales_api
+    app.include_router(sales_api)
 
 # Витрина подборки туров `/t/<slug>` — её открывает КЛИЕНТ из WhatsApp, поэтому она
 # публична и живёт отдельно от админки: логина у клиента нет и быть не может.
