@@ -146,9 +146,13 @@ def touches_of(sr: SalesRequest) -> list[dict]:
 
 
 def silent(sr: SalesRequest) -> bool:
-    """Клиент молчит, пока есть невыполненное касание."""
+    """Режим «Клиент замолчал» идёт, пока есть цикл касаний — даже если все три уже выполнены.
+
+    Выполнение касаний не означает ответ клиента: режим снимает только «Клиент вернулся»
+    (или отказ / возврат в пул). Ревью Codex 15.12, P2.
+    """
     touches = sr.touches if isinstance(sr.touches, list) else []
-    return any(isinstance(t, dict) and t.get("done") is None for t in touches)
+    return any(isinstance(t, dict) for t in touches)
 
 
 def short(sr: SalesRequest) -> dict:
@@ -551,8 +555,9 @@ async def _return_to_pool(session, actor, sr, req, payload):
     sr.owner_office = ""
     sr.sales_stage = POOL
     sr.pool_entered_at = now
-    if silent(sr):
-        # Касания запускал прежний владелец; новый в пул их не наследует (история — в журнале).
+    if sr.touches:
+        # Касания (и выполненные тоже) запускал прежний владелец; новый их не наследует —
+        # история в журнале (ревью Codex 15.12, P2).
         sr.touches = []
     sr.stage_entered_at = now
 
@@ -584,7 +589,7 @@ async def _client_silent(session, actor, sr, req, payload):
 
 
 async def _client_back(session, actor, sr, req, payload):
-    """Клиент ответил: невыполненные касания снимаются; история остаётся в журнале."""
+    """Клиент ответил: цикл касаний снимается целиком; история остаётся в журнале."""
     _need_owner(actor, sr)
     if not silent(sr):
         raise Conflict("not_silent")
@@ -605,7 +610,7 @@ def _touch(sr: SalesRequest, payload: dict) -> tuple[list[dict], dict]:
 async def _touch_done(session, actor, sr, req, payload):
     _need_owner(actor, sr)
     touches, t = _touch(sr, payload)
-    if t["done"] is not None:
+    if t.get("done") is not None:
         raise Conflict("touch_done")
     t["done"] = _now().isoformat()
     sr.touches = touches
@@ -614,7 +619,7 @@ async def _touch_done(session, actor, sr, req, payload):
 async def _touch_undo(session, actor, sr, req, payload):
     _need_owner(actor, sr)
     touches, t = _touch(sr, payload)
-    if t["done"] is None:
+    if t.get("done") is None:
         raise Conflict("touch_not_done")
     t["done"] = None
     sr.touches = touches

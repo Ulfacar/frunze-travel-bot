@@ -81,6 +81,7 @@ async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
     now = S._aware(now) or S._now()
     local = now.astimezone(BISHKEK)
     day = local.date()
+    day_start = datetime.combine(day, datetime.min.time(), BISHKEK).astimezone(timezone.utc)
     day_end = datetime.combine(day + timedelta(days=1), datetime.min.time(), BISHKEK).astimezone(timezone.utc)
 
     stmt = (select(SalesRequest, Request.contact_id).join(Request, Request.id == SalesRequest.request_id)
@@ -130,7 +131,9 @@ async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
     return {
         "date": day.isoformat(),
         "tiles": {"pool": len(pool), "pool_late": any(x["late"] for x in pool),
-                  "contacts_today": sum(1 for x in contacts if not x["overdue"]),
+                  # «на сегодня» — весь бишкекский день (утренний просроченный тоже); «просрочено» —
+                  # всё раньше «сейчас», включая прошлые дни. Ревью Codex 15.12, P2.
+                  "contacts_today": sum(1 for x in contacts if _t(x["next_contact_at"]) >= day_start),
                   "contacts_overdue": sum(1 for x in contacts if x["overdue"]), "touches": len(touches)},
         "pool": pool, "contacts": contacts, "no_next_contact": no_contact, "touches": touches,
         "birthdays": birthdays,

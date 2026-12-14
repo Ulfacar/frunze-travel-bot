@@ -232,7 +232,49 @@ async def scenario_birthday_once_per_client(sm):
     assert [x["ft"] for x in t["birthdays"]] == [a["ft"]]
 
 
-SCENARIOS = [scenario_return_to_pool_drops_touches, scenario_silent_retry_same_command_id,
+async def scenario_all_touches_done_still_silent(sm):
+    """Все три касания выполнены — клиент всё ещё молчит: «Клиент вернулся» доступна, новый цикл нет;
+    возврат в пул сбрасывает и выполненные касания (ревью Codex 15.12, P2)."""
+    from app.crm_sales import service as S
+    from tests.test_crm_sales_service import FOUNDER as F_
+    a = await _claimed(sm, ADEMI, "+996555100121")
+    r = (await ex(sm, ADEMI, "client_silent", a["ft"], {"revision": a["revision"]}))["revision"]
+    for n in (1, 2, 3):
+        r = (await ex(sm, ADEMI, "touch_done", a["ft"], {"revision": r, "n": n}))["revision"]
+    with pytest.raises(S.Conflict) as e:
+        await ex(sm, ADEMI, "client_silent", a["ft"], {"revision": r})
+    assert e.value.code == "already_silent"
+    back = await ex(sm, ADEMI, "client_back", a["ft"], {"revision": r})
+    assert back["touches"] == []
+    b = await _claimed(sm, ADEMI, "+996555100122")
+    r = (await ex(sm, ADEMI, "client_silent", b["ft"], {"revision": b["revision"]}))["revision"]
+    for n in (1, 2, 3):
+        r = (await ex(sm, ADEMI, "touch_done", b["ft"], {"revision": r, "n": n}))["revision"]
+    p = await ex(sm, F_, "return_to_pool", b["ft"], {"revision": r})
+    assert p["touches"] == []
+
+
+async def scenario_morning_contact_counts_today(sm):
+    """Контакт в 10:00 сегодня, сейчас 12:00: он и «на сегодня», и «просрочено» (ревью Codex 15.12, P2)."""
+    a = await _claimed(sm, ADEMI, "+996555100131")
+    await _set(sm, a["ft"], next_contact_at=NOON - timedelta(hours=2))
+    t = await _today(sm, ADEMI)
+    assert (t["tiles"]["contacts_today"], t["tiles"]["contacts_overdue"]) == (1, 1)
+
+
+async def scenario_touch_without_done_key_commands_work(sm):
+    """Касание без ключа done: «Готово» и «Вернуть» отрабатывают, а не 500 (ревью Codex 15.12, P3)."""
+    a = await _claimed(sm, ADEMI, "+996555100141")
+    await _set(sm, a["ft"], touches=[{"n": 1, "title": "новая информация", "due": NOON.isoformat()}])
+    d = await ex(sm, ADEMI, "touch_done", a["ft"], {"revision": a["revision"], "n": 1})
+    assert d["touches"][0]["done"]
+    u = await ex(sm, ADEMI, "touch_undo", a["ft"], {"revision": d["revision"], "n": 1})
+    assert u["touches"][0]["done"] is None
+
+
+SCENARIOS = [scenario_all_touches_done_still_silent, scenario_morning_contact_counts_today,
+             scenario_touch_without_done_key_commands_work,
+             scenario_return_to_pool_drops_touches, scenario_silent_retry_same_command_id,
              scenario_malformed_touch_skipped, scenario_contact_with_bishkek_offset,
              scenario_birthday_once_per_client,
              scenario_pool_oldest_first_and_late, scenario_contacts_today_overdue_and_bishkek_day,
