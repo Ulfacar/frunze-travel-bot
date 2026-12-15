@@ -147,6 +147,9 @@ class SalesRequest(DomainBase):
     fields_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_by: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    # Удаление с «Вернуть» (миграция crm_sales_0048): заявка спрятана, журнал и данные на месте.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class SalesStaff(DomainBase):

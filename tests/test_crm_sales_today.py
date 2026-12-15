@@ -288,7 +288,20 @@ async def scenario_touch_without_done_key_commands_work(sm):
     assert u["touches"][0]["done"] is None
 
 
-SCENARIOS = [scenario_upcoming_crosses_midnight_and_pool_creator,
+async def scenario_deleted_hidden(sm):
+    """Удалённая заявка не попадает ни в пул, ни в контакты, ни в касания «Сегодня»."""
+    p = await new(sm, phone="+996555000991")
+    await ex(sm, FOUNDER, "delete", p["ft"], {"revision": 0})
+    c = await _claimed(sm, ADEMI, "+996555000992")
+    c = await ex(sm, ADEMI, "set_next_contact", c["ft"], {"revision": c["revision"], "at": (NOON + timedelta(hours=1)).isoformat()})
+    await ex(sm, FOUNDER, "delete", c["ft"], {"revision": c["revision"]})
+    for who in (ADEMI, FOUNDER):
+        t = await _today(sm, who)
+        fts = {r["ft"] for key in ("pool", "contacts", "no_next_contact", "touches", "upcoming", "birthdays") for r in t.get(key, [])}
+        assert not fts & {p["ft"], c["ft"]}, (who.login, fts)
+
+
+SCENARIOS = [scenario_deleted_hidden, scenario_upcoming_crosses_midnight_and_pool_creator,
              scenario_all_touches_done_still_silent, scenario_morning_contact_counts_today,
              scenario_touch_without_done_key_commands_work,
              scenario_return_to_pool_drops_touches, scenario_silent_retry_same_command_id,

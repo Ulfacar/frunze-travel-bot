@@ -116,3 +116,31 @@ def test_0046_touches_up_down_and_refuse_with_data(config):  # noqa: F811
             assert 'touches' in cols(conn)
     finally:
         engine.dispose()
+
+
+def test_0048_deleted_up_down_and_refuse_with_data(config):  # noqa: F811
+    """crm_sales_0048: колонки deleted_at/deleted_by добавляются и снимаются; с удалённой заявкой откат отказывает."""
+    command.upgrade(config, 'crm_sales_0048')
+    engine = create_engine(config.get_main_option('sqlalchemy.url'))
+    try:
+        cols = lambda conn: {c['name'] for c in inspect(conn).get_columns('sales_requests')}  # noqa: E731
+        with engine.connect() as conn:
+            assert {'deleted_at', 'deleted_by'} <= cols(conn)
+        command.downgrade(config, 'crm_sales_0047')
+        with engine.connect() as conn:
+            assert not {'deleted_at', 'deleted_by'} & cols(conn)
+        command.upgrade(config, 'crm_sales_0048')
+        with engine.begin() as conn:
+            for stmt in ("INSERT INTO contacts (id) VALUES (1)",
+                         "INSERT INTO requests (id, request_id, contact_id, direction, status) "
+                         "VALUES (1, 'r1', 1, 'sales_tour', 'new')",
+                         "INSERT INTO sales_requests (request_id, ft_number, product, sales_stage, funnel_version, "
+                         "fields, checks, deleted_at, deleted_by) "
+                         "VALUES (1, 'FT-0001', 'tour', 'new', 1, '{}', '{}', CURRENT_TIMESTAMP, 'daulet')"):
+                conn.execute(text(stmt))
+        with pytest.raises(RuntimeError, match='preserve crm sales data'):
+            command.downgrade(config, 'crm_sales_0047')
+        with engine.connect() as conn:
+            assert {'deleted_at', 'deleted_by'} <= cols(conn)
+    finally:
+        engine.dispose()

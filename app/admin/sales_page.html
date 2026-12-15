@@ -281,7 +281,8 @@ const ERRORS = {
   active_request_exists: "У клиента уже есть открытая заявка по этому направлению", claim_first: "Сначала заберите заявку",
   already_silent: "Касания уже идут — сначала «Клиент вернулся»", not_silent: "Касаний нет",
   closed: "Заявка закрыта", request: "Заявка недоступна", phone: "Проверьте телефон", fields: "Проверьте поля",
-  csrf: "Сессия устарела — обновите страницу", auto_item: "Этот пункт отмечается сам при захвате"};
+  csrf: "Сессия устарела — обновите страницу", auto_item: "Этот пункт отмечается сам при захвате",
+  deleted: "Заявка удалена", not_deleted: "Заявка уже возвращена", founder_only: "Это действие учредителя"};
 const errText = e => ERRORS[e.message] || ERRORS[(e.data || {}).detail] || ("Ошибка: " + e.message);
 
 // ---------- время (всё по Бишкеку)
@@ -340,9 +341,15 @@ function colOf(r) {
 // ---------- статус и тост
 function status(text, err) { const s = $("#st"); s.textContent = text || ""; s.classList.toggle("err", !!err); }
 let tt;
-function toast(msg, err) {
+// action — кнопка в тосте («Заявка удалена [Вернуть]», screens.md: у удаления всегда есть «Вернуть»)
+function toast(msg, err, action) {
   const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", !!err); t.classList.add("on");
-  clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3600);
+  if (action) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn sm"; b.id = "toastact";
+    b.textContent = action.label; b.onclick = () => { t.classList.remove("on"); action.fn(); };
+    t.append(b);
+  }
+  clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), action ? 10000 : 3600);
 }
 
 // ---------- вкладки
@@ -510,7 +517,8 @@ function closeCard() {
 }
 const JOURNAL = {create: "Заявка создана", claim: "Забрал(а) себе", move_stage: "Этап", toggle_check: "Чек-лист",
   set_next_contact: "Следующий контакт", update_fields: "Поля заявки", refuse: "Отказ", return_to_pool: "Возврат в пул",
-  assign: "Передана", client_silent: "Клиент замолчал", client_back: "Клиент вернулся", touch_done: "Касание выполнено", touch_undo: "Касание возвращено", add_note: "Заметка"};
+  assign: "Передана", client_silent: "Клиент замолчал", client_back: "Клиент вернулся", touch_done: "Касание выполнено", touch_undo: "Касание возвращено", add_note: "Заметка",
+  delete: "Заявка удалена", restore: "Заявка возвращена"};
 // Селектор, по которому элемент карточки находится заново после перерисовки (ревью Codex r3, P3).
 function focusKey(el) {
   if (!el || !el.closest || !el.closest("#card") || el.id === "card") return "";
@@ -522,13 +530,16 @@ function focusKey(el) {
 }
 function drawCard() {
   const r = state.cardData; if (!r) return;
-  const p = product(r.product), f = r.fields || {}, pool = !r.owner, refused = r.status === "refused";
+  // удалённая (её видит только руководитель) — только для чтения, как закрытая, с кнопкой «Вернуть»
+  const deleted = !!r.deleted, full = ME.role === "admin" || ME.role === "founder";
+  const p = product(r.product), f = r.fields || {}, pool = !r.owner, refused = r.status === "refused" || deleted;
   const mine = r.owner === ME.login || ME.role !== "manager";
   const stages = p.stages, ci = stages.findIndex(s => s.key === r.stage), stage = stages[ci];
   const na = r.next_action;
   const phoneDigits = (r.phone || "").replace(/\D/g, "");
   let html = `<div class="dh"><div><h3>${esc(f.name || "Без имени")}</h3><p>${esc([r.ft, pTitle(r.product), r.office || (pool ? "пул" : ""), r.source, r.hotness].filter(Boolean).join(" · "))}</p></div><button class="x" type="button" id="close" aria-label="Закрыть">×</button></div><div class="db">`;
   html += `<div class="blk line">${phoneDigits ? `<a class="btn" href="https://wa.me/${phoneDigits}" target="_blank" rel="noopener">Чат в WhatsApp</a>` : ""}<span>${esc(phoneView(r.phone))}</span><span style="margin-left:auto">${pool ? (refused ? "" : `<button class="btn pri sm" type="button" data-claim="${esc(r.ft)}">Забрать себе</button>`) : `Менеджер: <b>${esc(r.owner)}</b>`}</span></div>`;
+  if (deleted) html += `<div class="blk"><div class="now red"><p>Заявка удалена: её нет на доске и в «Сегодня». История сохранена.</p>${full ? '<button class="btn pri sm" type="button" id="restore">Вернуть</button>' : ""}</div></div>`;
   if (lost[r.ft]) html += `<div class="blk"><div class="now red"><p>Нет ответа сервера на действие — не знаем, сохранилось ли оно.</p><button class="btn pri sm" type="button" id="retrylost">Повторить</button></div></div>`;
   if (na) html += `<div class="blk"><div class="now${na.red ? " red" : ""}"><p>${esc(na.text)}${na.due ? " · " + esc(when(na.due)) : ""}${na.template ? ` <span class="m">· шаблон «${esc(na.template)}»</span>` : ""}</p>${na.kind === "claim" ? `<button class="btn pri sm" type="button" data-claim="${esc(r.ft)}">Забрать</button>` : ""}${na.kind === "move_stage" ? `<button class="btn sm" type="button" data-move="${esc(na.to)}">Перевести</button>` : ""}${na.kind === "touch" ? `<button class="btn sm" type="button" data-touch="${esc(r.ft)}" data-n="${na.n}">Готово</button>` : ""}</div></div>`;
   if (!pool && !refused) {
@@ -573,14 +584,14 @@ function drawCard() {
   const answered = needs.filter(fd => fd.key !== "need_summary" && (draft[fd.key] ?? f[fd.key])).length;
   html += `<div class="blk"><h4>Заявка${draftDirty(r) ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${details.length ? `<h4 class="sub">Тур</h4><div class="grid2">${details.map(fieldHtml).join("")}</div>` : ""}${needs.length
     ? `<details class="needs"${(state.needsOpen[r.ft] ?? answered > 0) ? " open" : ""}><summary><span class="nt">Выявление потребностей</span> <span class="nc">ответов ${answered} из ${needs.length - 1}</span></summary><div class="grid2">${needs.map(fieldHtml).join("")}</div></details>` : ""}</form></div>`;
-  if (refused) html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
+  if (r.status === "refused") html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
   if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
     html += `<div class="blk"><h4>Руководитель</h4><div class="line"><select class="inp" id="assignto" style="width:auto"><option value="">Передать менеджеру…</option>${(state.staffList || []).filter(s => s.active && s.login !== r.owner).map(s => `<option value="${esc(s.login)}">${esc(s.login)}${s.office ? " · " + esc(s.office) : ""}</option>`).join("")}</select><button class="btn sm" type="button" id="assign">Передать</button>${pool ? "" : '<button class="btn sm" type="button" id="topool">Вернуть в пул</button>'}</div></div>`;
   }
   // заметка (screens.md §4.13): та же очередь команд; текст не теряется при перерисовке — state.noteDraft
   const canNote = !refused && (mine || pool);
   html += `<div class="blk"><h4>История</h4>${canNote ? `<div class="line" style="margin-bottom:10px"><textarea class="inp" id="note" rows="2" maxlength="2000" placeholder="Заметка: что сказал клиент, о чём договорились" style="flex:1 1 240px;min-height:44px">${esc(state.noteDraft[r.ft] || "")}</textarea><button class="btn sm" type="button" id="addnote"${state.notePending[r.ft] ? " disabled" : ""}>Добавить</button></div>` : ""}${state.journal.slice().reverse().map(j => `<div class="jr">${esc(when(j.at))} · ${esc(j.actor)} · ${esc(JOURNAL[j.command] || j.command)}${j.note != null ? `<div class="jn">${esc(j.note)}</div>` : ""}</div>`).join("") || '<div class="jr">Пусто</div>'}</div>`;
-  html += `</div><div class="foot"><span id="saved">Отметки и контакт сохраняются сразу</span>${!refused && (mine || pool) ? ((pool && ME.role === "manager") ? "" : '<button class="btn" type="button" id="refuse">Отказ</button>') + '<button class="btn pri" type="button" id="savefields">Сохранить карточку</button>' : ""}</div>`;
+  html += `</div><div class="foot">${full && !deleted ? '<button class="btn" type="button" id="delreq">Удалить заявку</button>' : ""}<span id="saved">Отметки и контакт сохраняются сразу</span>${!refused && (mine || pool) ? ((pool && ME.role === "manager") ? "" : '<button class="btn" type="button" id="refuse">Отказ</button>') + '<button class="btn pri" type="button" id="savefields">Сохранить карточку</button>' : ""}</div>`;
   // перерисовка открытой карточки не сбрасывает фокус: возвращаем его на тот же элемент по id
   const keep = focusKey(document.activeElement);
   $("#card").innerHTML = html;
@@ -622,6 +633,7 @@ function dropSent(draft, sent) {
 }
 // Успех команды: снять из черновика отправленное (общий путь для обычного действия и «Повторить»).
 function afterOk(ft, name, body) {
+  if (name === "delete") { toast("Заявка удалена", false, {label: "Вернуть", fn: () => enqueue(ft, "restore", {}, "Заявка возвращена")}); return; }
   // снимаем черновик заметки, только если в поле ровно отправленный текст
   if (name === "add_note") { if ((state.noteDraft[ft] || "").trim() === body.text) delete state.noteDraft[ft]; return; }
   if (name !== "update_fields") return;
@@ -771,6 +783,8 @@ document.addEventListener("click", async e => {
   if (t.id === "silent") return act("client_silent", {}, "Касания назначены: через 1, 3 и 6 дней");
   if (t.id === "back") return act("client_back", {}, "Клиент вернулся");
   if (t.id === "topool") return act("return_to_pool", {}, "Заявка в пуле");
+  if (t.id === "delreq") return act("delete", {});            // тост «Заявка удалена [Вернуть]» — в afterOk
+  if (t.id === "restore") return act("restore", {}, "Заявка возвращена");
   if (t.id === "assign") { const to = $("#assignto").value; if (to) return act("assign", {login: to}, "Передана: " + to); return; }
   if (t.id === "refuse") { $("#refreason").innerHTML = META.refusal_reasons.map(x => `<option>${esc(x)}</option>`).join(""); $("#refdlg").showModal(); return; }
   if (t.id === "savefields") {

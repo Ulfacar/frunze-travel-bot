@@ -88,7 +88,7 @@ async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
     day_end = datetime.combine(day + timedelta(days=1), datetime.min.time(), BISHKEK).astimezone(timezone.utc)
 
     stmt = (select(SalesRequest, Request.contact_id).join(Request, Request.id == SalesRequest.request_id)
-            .where(Request.status != S.REFUSED, Request.closed_at.is_(None)))
+            .where(Request.status != S.REFUSED, Request.closed_at.is_(None), SalesRequest.deleted_at.is_(None)))
     if not actor.full:
         stmt = stmt.where(or_(SalesRequest.owner_login.is_(None), SalesRequest.owner_login == actor.login))
     rows = (await session.execute(stmt.order_by(SalesRequest.request_id))).all()

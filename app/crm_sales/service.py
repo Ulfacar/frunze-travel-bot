@@ -89,8 +89,13 @@ async def resolve_actor(session: AsyncSession, login: str, *, is_admin: bool) ->
 
 
 def can_open(actor: SalesActor, sr: SalesRequest) -> bool:
-    """Полная карточка: учредитель/админ — любая; менеджер — своя или из пула."""
-    return actor.full or sr.owner_login is None or sr.owner_login == actor.login
+    """Полная карточка: учредитель/админ — любая (и удалённую, чтобы вернуть); менеджер — своя или
+    из пула, кроме удалённых."""
+    if actor.full:
+        return True
+    if sr.deleted_at is not None:
+        return False
+    return sr.owner_login is None or sr.owner_login == actor.login
 
 
 # ---------------------------------------------------------------- воронки
@@ -136,7 +141,7 @@ def snapshot(sr: SalesRequest, req: Request) -> dict:
         "pool_entered_at": _iso(sr.pool_entered_at), "stage_entered_at": _iso(sr.stage_entered_at),
         "refusal_reason": sr.refusal_reason, "fields": dict(sr.fields or {}),
         "checks": json.loads(json.dumps(sr.checks or {})), "touches": touches_of(sr),
-        "revision": sr.revision,
+        "revision": sr.revision, "deleted": sr.deleted_at is not None,
     }
 
 
@@ -184,7 +189,8 @@ async def card(session: AsyncSession, actor: SalesActor, ft: str) -> dict:
     data = snapshot(sr, req)
     data["phone"] = await _phone(session, req.contact_id)
     from app.crm_sales.next_action import next_action   # модуль импортирует service — ленивый импорт
-    data["next_action"] = None if req.status == REFUSED or req.closed_at is not None else next_action(sr)
+    data["next_action"] = (None if req.status == REFUSED or req.closed_at is not None or sr.deleted_at is not None
+                           else next_action(sr))
     return data
 
 
@@ -206,9 +212,11 @@ async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", 
     """Все заявки CRM. Менеджеру чужие — короткой карточкой; поиск — только среди своих и пула.
 
     Закрытые («Отказ») на доске — за последние 30 дней (api.md §3, доска); поиск находит и старые.
+    Удалённых нет ни на доске, ни в поиске — ни у кого.
     """
     cutoff = (_aware(now) or _now()) - CLOSED_ON_BOARD     # naive now = UTC, как и closed_at из SQLite
-    stmt = select(SalesRequest, Request).join(Request, Request.id == SalesRequest.request_id)
+    stmt = (select(SalesRequest, Request).join(Request, Request.id == SalesRequest.request_id)
+            .where(SalesRequest.deleted_at.is_(None)))
     if product:
         stmt = stmt.where(SalesRequest.product == product)
     if who == "mine":
@@ -245,7 +253,7 @@ async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", 
 
 # ---------------------------------------------------------------- команды
 
-ADMIN_ONLY = {"return_to_pool", "assign"}          # set_next_ft — отдельная функция (заявки нет)
+ADMIN_ONLY = {"return_to_pool", "assign", "delete", "restore"}   # set_next_ft — отдельная функция (заявки нет)
 COMMANDS = {"create", "claim", "move_stage", "toggle_check", "set_next_contact", "update_fields",
             "refuse", "client_silent", "client_back", "touch_done", "touch_undo", "add_note"} | ADMIN_ONLY
 
@@ -331,7 +339,7 @@ async def _execute(session, actor, command, command_id, ft, payload, digest, gat
             # Проигравший одновременный «Забрать себе» получает 409 (карточка п.3). Что заявка
             # существует и кто владелец, менеджер и так видит на доске короткой карточкой (ответ №7);
             # поля, телефон и журнал чужой заявки остаются 404.
-            if command == "claim":
+            if command == "claim" and sr.deleted_at is None:   # удалённая — 404 и для «Забрать»
                 raise Conflict("taken")
             raise NotFound("request")
     if command in ADMIN_ONLY and not actor.full:
@@ -349,7 +357,10 @@ async def _execute(session, actor, command, command_id, ft, payload, digest, gat
     else:
         if payload.get("revision") != sr.revision:
             raise Conflict("stale_revision", {"revision": sr.revision})
-        if req.status == REFUSED or req.closed_at is not None:
+        # удалённая заявка принимает только «Вернуть»; удалить и вернуть можно и закрытую
+        if sr.deleted_at is not None and command != "restore":
+            raise Conflict("deleted")
+        if command not in ("delete", "restore") and (req.status == REFUSED or req.closed_at is not None):
             raise Conflict("closed")
         before = snapshot(sr, req)
         result = await HANDLERS[command](session, actor, sr, req, payload)
@@ -652,7 +663,37 @@ async def _add_note(session, actor, sr, req, payload):
     return text_.strip()
 
 
+async def _delete(session, actor, sr, req, payload):
+    """Удалить заявку (учредитель, screens.md §4): прячется отовсюду, журнал остаётся, есть «Вернуть».
+
+    Открытая заявка при этом закрывается (closed_at): в БД одна активная заявка на клиента и
+    направление (uq_active_request_per_contact_direction), и спрятанная не должна мешать завести новую.
+    """
+    now = _now()
+    sr.deleted_at = now
+    sr.deleted_by = actor.login
+    if req.closed_at is None:
+        req.closed_at = now
+
+
+async def _restore(session, actor, sr, req, payload):
+    """«Вернуть»: открытая до удаления заявка снова открыта, отказ остаётся отказом. Если клиенту
+    тем временем завели новую активную заявку того же продукта — 409, вернуть нельзя."""
+    if sr.deleted_at is None:
+        raise Conflict("not_deleted")
+    if req.status != REFUSED:
+        other = await session.scalar(select(Request.id).where(
+            Request.contact_id == req.contact_id, Request.direction == req.direction,
+            Request.closed_at.is_(None), Request.id != req.id))
+        if other is not None:
+            raise Conflict("active_request_exists")
+        req.closed_at = None
+    sr.deleted_at = None
+    sr.deleted_by = None
+
+
 HANDLERS = {
+    "delete": _delete, "restore": _restore,
     "add_note": _add_note,
     "client_silent": _client_silent, "client_back": _client_back, "touch_done": _touch_done,
     "touch_undo": _touch_undo,

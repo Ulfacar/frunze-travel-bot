@@ -301,6 +301,61 @@ async def scenario_note_in_journal(sm):
         assert all("note" not in j for j in await S.journal(s, ADEMI, a["ft"]) if j["command"] != "add_note")
 
 
+async def scenario_delete_and_restore(sm):
+    """«Удалить заявку» (учредитель) с «Вернуть»: заявка пропадает отовсюду, журнал остаётся;
+    спрятанная не мешает завести клиенту новую; «Вернуть» — только если новой активной нет."""
+    a = await new(sm, phone="+996555000880", fields={"name": "Удаляемая"})
+    c = await ex(sm, ADEMI, "claim", a["ft"], {"revision": 0})
+    with pytest.raises(S.Forbidden):
+        await ex(sm, ADEMI, "delete", a["ft"], {"revision": c["revision"]})
+    d = await ex(sm, FOUNDER, "delete", a["ft"], {"revision": c["revision"]})
+    assert d["deleted"] is True and d["owner"] == "ademi"
+    async with sm() as s:
+        for who in (ADEMI, FOUNDER):
+            assert not [r for r in await S.board(s, who) if r["ft"] == a["ft"]]
+            assert not [r for r in await S.board(s, who, q="Удаляемая") if r["ft"] == a["ft"]]
+        for fn in (S.card, S.journal):
+            with pytest.raises(S.NotFound):
+                await fn(s, ADEMI, a["ft"])
+        card = await S.card(s, FOUNDER, a["ft"])
+        assert card["deleted"] is True and card["next_action"] is None
+    for command in ("claim", "update_fields", "add_note", "restore"):      # менеджеру — 404, даже «Забрать»
+        with pytest.raises(S.NotFound):
+            await ex(sm, ADEMI, command, a["ft"], {"revision": d["revision"], "fields": {}, "text": "x"})
+    for command in ("update_fields", "delete"):
+        with pytest.raises(S.Conflict) as e:
+            await ex(sm, FOUNDER, command, a["ft"], {"revision": d["revision"], "fields": {"name": "x"}})
+        assert e.value.code == "deleted"
+    b = await new(sm, phone="+996555000880")              # спрятанная не держит «одну активную»
+    with pytest.raises(S.Conflict) as e:
+        await ex(sm, FOUNDER, "restore", a["ft"], {"revision": d["revision"]})
+    assert e.value.code == "active_request_exists"
+    bc = await ex(sm, ADEMI, "claim", b["ft"], {"revision": 0})
+    await ex(sm, ADEMI, "refuse", b["ft"], {"revision": bc["revision"], "reason": "Дорого"})
+    r = await ex(sm, FOUNDER, "restore", a["ft"], {"revision": d["revision"]})
+    assert r["deleted"] is False and r["status"] == S.OPEN and r["owner"] == "ademi"
+    with pytest.raises(S.Conflict) as e:
+        await ex(sm, FOUNDER, "restore", a["ft"], {"revision": r["revision"]})
+    assert e.value.code == "not_deleted"
+    async with sm() as s:
+        assert [x for x in await S.board(s, ADEMI) if x["ft"] == a["ft"]]
+        assert (await S.card(s, ADEMI, a["ft"]))["fields"]["name"] == "Удаляемая"
+        cmds = [j["command"] for j in await S.journal(s, ADEMI, a["ft"])]
+        assert cmds[-2:] == ["delete", "restore"]
+        req = await s.get(Request, (await s.scalar(select(SalesRequest).where(SalesRequest.ft_number == a["ft"]))).request_id)
+        assert req.closed_at is None
+    # отказ, удалённый и возвращённый, остаётся отказом с прежней датой закрытия
+    async with sm() as s:
+        closed_before = (await s.get(Request, (await s.scalar(select(SalesRequest).where(
+            SalesRequest.ft_number == b["ft"]))).request_id)).closed_at
+    rb = (await ex(sm, FOUNDER, "delete", b["ft"], {"revision": bc["revision"] + 1}))
+    rb = await ex(sm, ADMIN, "restore", b["ft"], {"revision": rb["revision"]})
+    assert rb["status"] == S.REFUSED and rb["deleted"] is False
+    async with sm() as s:
+        assert (await s.get(Request, (await s.scalar(select(SalesRequest).where(
+            SalesRequest.ft_number == b["ft"]))).request_id)).closed_at == closed_before
+
+
 async def scenario_foreign_request_hidden(sm):
     """Менеджер Б → 404 на карточке, журнале, командах и поиске заявки А; доска — 4 поля."""
     a = await new(sm, phone="+996555000301", fields={"name": "Секретная Айгуль"})
@@ -444,7 +499,7 @@ SCENARIOS = [
     scenario_one_active_per_product_and_refusal, scenario_idempotent_retry, scenario_stale_revision,
     scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_note_in_journal,
     scenario_tour_details_select_and_multi, scenario_board_hides_refused_older_than_30_days,
-    scenario_foreign_request_hidden,
+    scenario_foreign_request_hidden, scenario_delete_and_restore,
     scenario_retry_after_access_lost,
     scenario_roles_from_db_each_request, scenario_next_ft_manual,
     scenario_failure_between_change_and_event_rolls_back, scenario_old_request_does_not_block_sales,

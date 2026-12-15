@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     # Повторной обработки нет. Перед включением — миграция inbox_watch_0044. Дефолт OFF.
     wappi_inbox_enabled: bool = False
     # Новая CRM продаж, шаг 1 (app/crm_sales, /admin/sales/api). Дефолт OFF: при OFF раздел 404.
-    # Порядок выката: код → миграции crm_sales_0045–0047 → профили сотрудников → тумблер.
+    # Порядок выката: код → миграции crm_sales_0045–0048 → профили сотрудников → тумблер.
     crm_sales_enabled: bool = False
 
     # Каналы
