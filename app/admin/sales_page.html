@@ -570,7 +570,7 @@ function drawCard() {
     return `<div class="f"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><input id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}" value="${esc(v || "")}"${dis}></div>`;
   };
   const answered = needs.filter(fd => fd.key !== "need_summary" && (draft[fd.key] ?? f[fd.key])).length;
-  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${details.length ? `<h4 class="sub">Тур</h4><div class="grid2">${details.map(fieldHtml).join("")}</div>` : ""}${needs.length
+  html += `<div class="blk"><h4>Заявка${draftDirty(r) ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${details.length ? `<h4 class="sub">Тур</h4><div class="grid2">${details.map(fieldHtml).join("")}</div>` : ""}${needs.length
     ? `<details class="needs"${(state.needsOpen[r.ft] ?? answered > 0) ? " open" : ""}><summary><span class="nt">Выявление потребностей</span> <span class="nc">ответов ${answered} из ${needs.length - 1}</span></summary><div class="grid2">${needs.map(fieldHtml).join("")}</div></details>` : ""}</form></div>`;
   if (refused) html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
   if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
@@ -669,7 +669,13 @@ function rememberDraft(el) {
   const form = el.closest("#fields"); if (!form || !state.cardData) return;
   const fd = product(state.cardData.product).fields.find(x => x.key === el.name); if (!fd) return;
   const ft = form.dataset.ft, d = state.drafts[ft] || (state.drafts[ft] = {});
+  // черновик хранит всё введённое (даже равное сохранённому: сохранение может быть ещё в пути, ревью Codex P2);
+  // пометку «несохранённые» решает сравнение с сохранённым при отрисовке — draftDirty()
   d[fd.key] = formVal(form, fd, true);
+}
+function draftDirty(r) {
+  const d = state.drafts[r.ft] || {}, f = r.fields || {};
+  return product(r.product).fields.some(fd => fd.key in d && !same(typeof d[fd.key] === "string" ? d[fd.key].trim() : d[fd.key], f[fd.key] ?? EMPTY(fd)));
 }
 function nextContactIso(kind) {
   const now = new Date(), today = dayKey(now), tmr = dayKey(new Date(now.getTime() + 864e5));
