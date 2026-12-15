@@ -198,9 +198,16 @@ async def journal(session: AsyncSession, actor: SalesActor, ft: str) -> list[dic
              **({"note": e.note} if e.note is not None else {})} for e in rows]
 
 
+CLOSED_ON_BOARD = timedelta(days=30)
+
+
 async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", who: str = "all",
-                q: str = "") -> list[dict]:
-    """Все заявки CRM. Менеджеру чужие — короткой карточкой; поиск — только среди своих и пула."""
+                q: str = "", now: datetime | None = None) -> list[dict]:
+    """Все заявки CRM. Менеджеру чужие — короткой карточкой; поиск — только среди своих и пула.
+
+    Закрытые («Отказ») на доске — за последние 30 дней (api.md §3, доска); поиск находит и старые.
+    """
+    cutoff = (_aware(now) or _now()) - CLOSED_ON_BOARD     # naive now = UTC, как и closed_at из SQLite
     stmt = select(SalesRequest, Request).join(Request, Request.id == SalesRequest.request_id)
     if product:
         stmt = stmt.where(SalesRequest.product == product)
@@ -225,6 +232,8 @@ async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", 
     out = []
     for row in (await session.execute(stmt)).all():
         sr, req = row[0], row[1]
+        if not q and req.closed_at is not None and _aware(req.closed_at) < cutoff:
+            continue
         if q:
             # Текст сверяется в Python: JSON хранит кириллицу как \uXXXX, а lower() SQLite её не знает.
             hay = " ".join([sr.ft_number or ""] + [str(v) for v in (sr.fields or {}).values()]).casefold()

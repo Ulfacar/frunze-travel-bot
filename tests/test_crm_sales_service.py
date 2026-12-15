@@ -263,6 +263,25 @@ async def scenario_tour_details_select_and_multi(sm):
         await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"meal": "AI"}})
 
 
+async def scenario_board_hides_refused_older_than_30_days(sm):
+    """Доска: «Отказ» за 30 дней; старше — только поиском."""
+    a = await new(sm, fields={"name": "Старый отказ"})
+    c = await ex(sm, ADEMI, "claim", a["ft"], {"revision": 0})
+    await ex(sm, ADEMI, "refuse", a["ft"], {"revision": c["revision"], "reason": S.REFUSAL_REASONS[0]})
+    async with sm() as s:
+        req = (await s.execute(select(Request).join(SalesRequest, SalesRequest.request_id == Request.id)
+                               .where(SalesRequest.ft_number == a["ft"]))).scalar_one()
+        closed = req.closed_at
+    later = lambda days: (closed if closed.tzinfo else closed.replace(tzinfo=timezone.utc)) + timedelta(days=days)  # noqa: E731
+    async with sm() as s:
+        fts = lambda rows: [r["ft"] for r in rows]  # noqa: E731
+        assert a["ft"] in fts(await S.board(s, ADEMI, now=later(29)))
+        assert a["ft"] not in fts(await S.board(s, ADEMI, now=later(31)))
+        assert a["ft"] in fts(await S.board(s, ADEMI, q="Старый", now=later(31)))
+        naive = later(31).replace(tzinfo=None)              # время без пояса считается UTC, без TypeError
+        assert a["ft"] not in fts(await S.board(s, ADEMI, now=naive))
+
+
 async def scenario_note_in_journal(sm):
     """Заметка: текст в истории, поля не меняются; чужой менеджер не пишет; пустая и длинная — 422."""
     a = await new(sm)
@@ -424,7 +443,7 @@ SCENARIOS = [
     scenario_goal_needs_next_contact_then_next_stage, scenario_skip_is_explicit, scenario_closed_stages_409,
     scenario_one_active_per_product_and_refusal, scenario_idempotent_retry, scenario_stale_revision,
     scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_note_in_journal,
-    scenario_tour_details_select_and_multi,
+    scenario_tour_details_select_and_multi, scenario_board_hides_refused_older_than_30_days,
     scenario_foreign_request_hidden,
     scenario_retry_after_access_lost,
     scenario_roles_from_db_each_request, scenario_next_ft_manual,
