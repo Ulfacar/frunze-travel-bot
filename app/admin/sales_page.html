@@ -158,6 +158,8 @@ table.staff th,table.staff td{border-bottom:1px solid var(--line2);padding:8px 1
 table.staff th{color:var(--mute);font-weight:500;font-size:12px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:.2s;z-index:9;display:flex;gap:14px;align-items:center;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.lostbar:empty{display:none}
+.lostbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 20px;background:var(--red);color:#fff;font-size:14px}
 .toast.err{background:var(--red);color:#fff}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){
@@ -216,7 +218,8 @@ details.needs textarea[name="need_summary"]{height:96px}
  <input class="search" id="q" type="search" placeholder="Имя, телефон, страна, отель, FT" aria-label="Поиск" data-tabs="board">
  <span class="status" id="st" role="status">Подключаюсь к базе…</span>
 </div>
-<main id="main"></main>
+<div id="lostbar" class="lostbar" role="alert"></div>
+<main id="main" tabindex="-1"></main>
 <div class="scrim" id="scrim"></div>
 <aside id="card" aria-label="Карточка клиента" aria-hidden="true" role="dialog" aria-modal="true" inert></aside>
 <dialog id="newdlg" aria-labelledby="newh"><form id="newform" method="dialog"><h3 id="newh">Новая заявка</h3><div class="body" id="newbody"></div>
@@ -346,10 +349,16 @@ function toast(msg, err, action) {
   const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", !!err); t.classList.add("on");
   if (action) {
     const b = document.createElement("button"); b.type = "button"; b.className = "btn sm"; b.id = "toastact";
-    b.textContent = action.label; b.onclick = () => { t.classList.remove("on"); action.fn(); };
+    b.textContent = action.label; b.onclick = () => { hideToast(); action.fn(); };
     t.append(b);
   }
-  clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), action ? 10000 : 3600);
+  clearTimeout(tt); tt = setTimeout(hideToast, action ? 10000 : 3600);
+}
+// Спрятанный тост не держит кнопку: её нельзя достать Tab и нажать Enter вслепую (ревью Codex, P3).
+function hideToast() {
+  const t = $("#toast"), b = $("#toastact");
+  t.classList.remove("on");
+  if (b) { const had = document.activeElement === b; b.remove(); if (had) ($("#card").classList.contains("on") ? $("#close") : $("#main")).focus(); }
 }
 
 // ---------- вкладки
@@ -463,7 +472,15 @@ function renderTeam() {
     ${s.can_edit ? `<h4 style="margin:20px 0 8px">Дать доступ</h4><div class="line"><input class="inp" id="nlogin" placeholder="логин панели" style="width:180px" value="${esc(nd.login || "")}"><select class="inp" id="nrole" style="width:auto"><option value="manager">Менеджер</option><option value="founder"${nd.role === "founder" ? " selected" : ""}>Учредитель</option></select><input class="inp" id="noffice" placeholder="Офис" style="width:160px" value="${esc(nd.office || "")}"><button class="btn pri sm" type="button" id="nstaff">Добавить</button></div>
     <p class="m" style="font-size:13px">Логин должен быть у сотрудника для входа в панель. Проценты, планы и настройки CRM появятся с разделом «Деньги».</p>` : '<p class="m" style="font-size:13px">Менять доступ может только админ.</p>'}</div>`;
 }
+// Неизвестный итог команды виден и при закрытой карточке: заявки может уже не быть на доске
+// (удаление с потерянным ответом), а «Повторить» нужен всё равно (ревью Codex, P2).
+function drawLost() {
+  const fts = Object.keys(lost);
+  $("#lostbar").innerHTML = fts.length ? `<span>Нет ответа сервера — не знаем, сохранилось ли действие:</span>${fts.map(ft =>
+    `<button class="btn sm" type="button" data-lost="${esc(ft)}">Повторить: ${esc(ft)}</button>`).join("")}` : "";
+}
 function render() {
+  drawLost();
   if (!META) return;
   if (state.tab === "board") renderBoard();
   else if (state.tab === "today") renderToday();
@@ -485,7 +502,7 @@ function tick() {
 // ---------- карточка
 // Поколение открытия: запоздалый ответ по старой карточке не применяется (ревью Codex 15.12, P2).
 let openGen = 0, opener = null;   // opener — FT строки, с которой открыли: сама кнопка пересоздаётся render()
-const BEHIND = ["header", ".bar", "main"];
+const BEHIND = ["header", ".bar", "#lostbar", "main"];   // всё под шторкой недоступно с клавиатуры (ревью Codex del r2)
 async function openCard(ft, {keepFocus} = {}) {
   const gen = ++openGen;
   if (!keepFocus) { const ae = document.activeElement; opener = ae && !ae.closest("#card") && ae.closest("[data-open]") ? ae.closest("[data-open]").dataset.open : null; }
@@ -495,7 +512,14 @@ async function openCard(ft, {keepFocus} = {}) {
     [card, j] = await Promise.all([get("/request/" + encodeURIComponent(ft)), get("/request/" + encodeURIComponent(ft) + "/journal")]);
   } catch (e) {
     if (gen === openGen) { toast(errText(e), true);
-      // карточку не обновить, но уже открытую перерисовываем: кнопка «Повторить» должна быть видна (ревью Codex r4)
+      if (e.status === 403 || e.status === 404) {
+        // доступа больше нет (заявку удалили или забрали): телефон, поля и историю не показываем (ревью Codex, P2);
+        // результат неизвестной команды по ней уже не узнать — снимаем и её
+        delete lost[ft]; drawLost();
+        if (state.open === ft) { if (state.cardData) closeCard(); else state.open = null; $("#card").innerHTML = ""; }
+        return;
+      }
+      // временная ошибка связи: уже открытую перерисовываем — кнопка «Повторить» должна быть видна (ревью Codex r4)
       if (state.cardData && state.cardData.ft === ft) drawCard(); else if (!state.cardData) state.open = null; }
     return; }
   if (gen !== openGen || state.open !== ft) return;
@@ -615,8 +639,8 @@ function act(name, payload, okMsg) {
 function retryLost(ft) {
   const L = lost[ft]; if (!L) return;
   queue = queue.then(async () => {
-    try { await command(L.name, ft, L.body, L.id); delete lost[ft]; afterOk(ft, L.name, L.body); if (L.okMsg) toast(L.okMsg); }
-    catch (e) { if (e.status) { delete lost[ft]; toast(errText(e), true); } else toast("Связи всё ещё нет", true); }
+    try { await command(L.name, ft, L.body, L.id); delete lost[ft]; drawLost(); afterOk(ft, L.name, L.body); if (L.okMsg) toast(L.okMsg); }
+    catch (e) { if (e.status) { delete lost[ft]; drawLost(); toast(errText(e), true); } else toast("Связи всё ещё нет", true); }
     if (state.open === ft) await openCard(ft, {keepFocus: true});
     load();
   }).catch(() => {});
@@ -752,6 +776,8 @@ async function submitNew(ev) {
 // ---------- события
 document.addEventListener("click", async e => {
   const t = e.target;
+  const lb = t.closest("[data-lost]");
+  if (lb) return retryLost(lb.dataset.lost);
   const claim = t.closest("[data-claim]");
   if (claim) {
     e.stopPropagation();
