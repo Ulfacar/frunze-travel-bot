@@ -174,6 +174,16 @@ table.staff th{color:var(--mute);font-weight:500;font-size:12px}
  #nc{flex:1 1 100%!important}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.cells i.flip{animation:none}}
+details.needs{margin-top:16px;border-top:1px solid var(--line2);padding-top:12px}
+details.needs>summary{cursor:pointer;list-style:none;padding:4px 0}
+details.needs>summary::-webkit-details-marker{display:none}
+details.needs>summary::before{content:"▸ ";color:var(--mute)}
+details.needs[open]>summary::before{content:"▾ "}
+details.needs .grid2{margin-top:10px}
+details.needs .nt{font-size:15px;font-weight:600}
+details.needs .nc{font-size:13px;color:var(--mute);margin-left:6px}
+details.needs textarea{min-height:44px;height:44px}
+details.needs textarea[name="need_summary"]{height:96px}
 </style>
 </head>
 <body>
@@ -220,7 +230,7 @@ const HOT = {"горячий":2,"тёплый":1,"холодный":0};
 const GENERIC = ["Первый ответ","Запрос","Предложение","Решение"];
 let META = null, CSRF = "", ME = null;
 let state = {tab: "board", dir: "", who: "all", q: "", office: "", view: localStorage.getItem("crm.view") || "cols",
-             board: [], today: null, staff: null, open: null, cardData: null, journal: [], drafts: {}, teamEdits: {}};
+             board: [], today: null, staff: null, open: null, cardData: null, journal: [], drafts: {}, teamEdits: {}, needsOpen: {}};
 
 // ---------- сеть
 async function get(path, params) {
@@ -541,12 +551,17 @@ function drawCard() {
   }
   // поля заявки (блок 9)
   const draft = state.drafts[r.ft] || {};
-  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${p.fields.map(fd => {
+  // одна форма на блоки «Заявка» и «Выявление потребностей» (туры): одно «Сохранить карточку», один черновик
+  const main = p.fields.filter(fd => !fd.group), needs = p.fields.filter(fd => fd.group === "needs");
+  const fieldHtml = fd => {
     const v = fd.key in draft ? draft[fd.key] : f[fd.key], dis = (refused || (!mine && !pool)) ? " disabled" : "";
     if (fd.kind === "bool") return `<div class="f cb"><label><input type="checkbox" name="${esc(fd.key)}"${v ? " checked" : ""}${dis}> ${esc(fd.title)}</label></div>`;
     if (fd.kind === "longtext") return `<div class="f w"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><textarea id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}"${dis}>${esc(v || "")}</textarea></div>`;
     return `<div class="f"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><input id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}" value="${esc(v || "")}"${dis}></div>`;
-  }).join("")}</div></form></div>`;
+  };
+  const answered = needs.filter(fd => fd.key !== "need_summary" && (draft[fd.key] ?? f[fd.key])).length;
+  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${needs.length
+    ? `<details class="needs"${(state.needsOpen[r.ft] ?? answered > 0) ? " open" : ""}><summary><span class="nt">Выявление потребностей</span> <span class="nc">ответов ${answered} из ${needs.length - 1}</span></summary><div class="grid2">${needs.map(fieldHtml).join("")}</div></details>` : ""}</form></div>`;
   if (refused) html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
   if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
     html += `<div class="blk"><h4>Руководитель</h4><div class="line"><select class="inp" id="assignto" style="width:auto"><option value="">Передать менеджеру…</option>${(state.staffList || []).filter(s => s.active && s.login !== r.owner).map(s => `<option value="${esc(s.login)}">${esc(s.login)}${s.office ? " · " + esc(s.office) : ""}</option>`).join("")}</select><button class="btn sm" type="button" id="assign">Передать</button>${pool ? "" : '<button class="btn sm" type="button" id="topool">Вернуть в пул</button>'}</div></div>`;
@@ -651,7 +666,7 @@ function openNew() {
   $("#newbody").innerHTML = body; $("#newmsg").textContent = "";
   const drawFields = () => {
     const p = product($("#nprod").value);
-    $("#nfields").innerHTML = p.fields.map(fd => fd.kind === "bool"
+    $("#nfields").innerHTML = p.fields.filter(fd => !fd.group).map(fd => fd.kind === "bool"
       ? `<div class="f cb"><label><input type="checkbox" name="f_${esc(fd.key)}"> ${esc(fd.title)}</label></div>`
       : `<div class="f${fd.kind === "longtext" ? " w" : ""}"><label for="nf-${esc(fd.key)}">${esc(fd.title)}</label>${fd.kind === "longtext" ? `<textarea id="nf-${esc(fd.key)}" name="f_${esc(fd.key)}" maxlength="${fd.max_len}"></textarea>` : `<input id="nf-${esc(fd.key)}" name="f_${esc(fd.key)}" maxlength="${fd.max_len}">`}</div>`).join("");
   };
@@ -669,7 +684,7 @@ async function submitNew(ev) {
   if (newBusy) return;
   const fd = new FormData($("#newform")), fields = {};
   const p = product(fd.get("product"));
-  p.fields.forEach(x => { const k = "f_" + x.key;
+  p.fields.filter(x => !x.group).forEach(x => { const k = "f_" + x.key;
     if (x.kind === "bool") { if (fd.get(k)) fields[x.key] = true; }
     else { const v = (fd.get(k) || "").trim(); if (v) fields[x.key] = v; } });
   const payload = {product: fd.get("product"), phone: (fd.get("phone") || "").trim(), fields,
@@ -782,6 +797,10 @@ document.addEventListener("input", e => {
   if (["nlogin", "nrole", "noffice"].includes(t.id)) {
     const d = state.teamEdits["+new"] || (state.teamEdits["+new"] = {}); d[t.id.slice(1)] = t.value; }
 });
+// Раскрытый блок потребностей не сворачивается перерисовкой карточки ("toggle" не всплывает — capture).
+document.addEventListener("toggle", e => {
+  if (e.target.matches && e.target.matches("details.needs") && state.cardData) state.needsOpen[state.cardData.ft] = e.target.open;
+}, true);
 window.addEventListener("hashchange", route);
 $("#view").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
 

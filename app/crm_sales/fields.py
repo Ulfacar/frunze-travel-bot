@@ -17,6 +17,7 @@ class Field:
     title: str
     kind: str = "text"      # text | longtext | bool
     max_len: int = 200
+    group: str = ""         # "" — блок «Заявка»; "needs" — «Выявление потребностей» (только туры)
 
 
 COMMON: tuple[Field, ...] = (
@@ -32,11 +33,26 @@ COMMON: tuple[Field, ...] = (
     Field("next_step", "Следующий шаг", "longtext", 1000),
 )
 
+# 10 вопросов выявления потребностей (api.md §5, screens.md §4.7): подпись поля = вопрос скрипта,
+# ответы хранятся в карточке. «Составить резюме» помощником — с ИИ, позже; поле резюме ручное.
+NEEDS: tuple[Field, ...] = tuple(Field(k, t, "longtext", 500, group="needs") for k, t in (
+    ("need_where", "Куда хотите?"),
+    ("need_dates", "Даты и сколько ночей, можно ли сдвинуть?"),
+    ("need_who", "Кто едет, есть ли дети и сколько им лет?"),
+    ("need_seen", "Смотрели ли уже отели или подборки?"),
+    ("need_past", "Прошлый отдых: что понравилось и что нет?"),
+    ("need_budget", "Бюджет на всех, с перелётом?"),
+    ("need_upsell", "Можно показать вариант на 10% дороже?"),
+    ("need_activity", "Чем хотите заниматься на отдыхе?"),
+    ("need_musts", "Что важно и что категорически не подходит?"),
+    ("need_else", "Что ещё важно?"),
+)) + (Field("need_summary", "Резюме", "longtext", 2000, group="needs"),)
+
 BY_PRODUCT: dict[str, tuple[Field, ...]] = {
     "tour": COMMON + (
         Field("selection_url", "Ссылка на подборку", max_len=500),
         Field("hotel", "Выбранный отель", max_len=200),
-    ),
+    ) + NEEDS,
     "tickets": COMMON + (
         Field("origin", "Откуда", max_len=120),
         Field("route", "Маршрут", max_len=200),

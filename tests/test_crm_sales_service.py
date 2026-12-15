@@ -229,6 +229,20 @@ async def scenario_fields_whitelist(sm):
         await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"hotel": "Rixos"}})
 
 
+async def scenario_needs_answers_tours_only(sm):
+    """10 вопросов выявления потребностей и резюме хранятся в карточке тура; у билетов их нет."""
+    a = await new(sm)
+    c = await ex(sm, ADEMI, "claim", a["ft"], {"revision": 0})
+    ok = await ex(sm, ADEMI, "update_fields", a["ft"], {"revision": c["revision"], "fields": {
+        "need_where": "  Турция, море  ", "need_budget": "2000$ на двоих", "need_summary": "Итак: Турция…"}})
+    assert ok["fields"]["need_where"] == "Турция, море" and ok["fields"]["need_summary"] == "Итак: Турция…"
+    with pytest.raises(S.Invalid):     # длина ответа ограничена
+        await ex(sm, ADEMI, "update_fields", a["ft"], {"revision": ok["revision"], "fields": {"need_else": "x" * 501}})
+    t = await new(sm, product="tickets", phone="+996555000901")
+    with pytest.raises(S.Invalid):     # у билетов вопросов туров нет
+        await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"need_where": "Дубай"}})
+
+
 async def scenario_foreign_request_hidden(sm):
     """Менеджер Б → 404 на карточке, журнале, командах и поиске заявки А; доска — 4 поля."""
     a = await new(sm, phone="+996555000301", fields={"name": "Секретная Айгуль"})
@@ -370,7 +384,8 @@ SCENARIOS = [
     scenario_claim_after_fifteen_minutes_not_marked, scenario_return_to_pool_restarts_fifteen_minutes,
     scenario_goal_needs_next_contact_then_next_stage, scenario_skip_is_explicit, scenario_closed_stages_409,
     scenario_one_active_per_product_and_refusal, scenario_idempotent_retry, scenario_stale_revision,
-    scenario_fields_whitelist, scenario_foreign_request_hidden, scenario_retry_after_access_lost,
+    scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_foreign_request_hidden,
+    scenario_retry_after_access_lost,
     scenario_roles_from_db_each_request, scenario_next_ft_manual,
     scenario_failure_between_change_and_event_rolls_back, scenario_old_request_does_not_block_sales,
 ]

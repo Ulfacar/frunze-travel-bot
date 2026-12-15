@@ -251,3 +251,11 @@ def test_staff_list_read_for_all_edit_for_admin(team):
     assert set(body["items"][0]) == {"login", "role", "office", "active"}
     assert team.get(API + "/staff").json()["can_edit"] is True
     assert login("eliza").get(API + "/staff").status_code == 403
+
+
+def test_meta_marks_needs_group_for_tours_only(team):
+    """Экран рисует «Выявление потребностей» по group: 10 вопросов + резюме только у туров."""
+    products = {p["key"]: p for p in login("ademi").get(API + "/meta").json()["products"]}
+    needs = [f for f in products["tour"]["fields"] if f["group"] == "needs"]
+    assert len(needs) == 11 and needs[-1]["key"] == "need_summary"
+    assert all(f["group"] == "" for k in ("tickets", "insurance") for f in products[k]["fields"])
