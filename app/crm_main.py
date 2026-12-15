@@ -22,10 +22,11 @@ from starlette.staticfiles import StaticFiles
 from app.config import settings
 
 COOKIE = '__Host-frunze_crm'
-SCHEMA = 'crm_sales_0046'
-# 0044 (колонки сторожа inbox бота), 0045 (новые таблицы sales_* новой CRM продаж) и 0046 (их колонка) этот
+SCHEMA = 'crm_sales_0047'
+# 0044 (колонки сторожа inbox бота), 0045 (новые таблицы sales_* новой CRM продаж), 0046 и 0047 (их колонки) этот
 # процесс не читает. Выкат кода без миграции не должен останавливать CRM (ревью Codex 14.12).
-COMPATIBLE_SCHEMAS = frozenset({'e6_sop_review_evidence_0043', 'inbox_watch_0044', 'crm_sales_0045', SCHEMA})
+COMPATIBLE_SCHEMAS = frozenset({'e6_sop_review_evidence_0043', 'inbox_watch_0044', 'crm_sales_0045',
+                                'crm_sales_0046', SCHEMA})
 NATIVE_MODULES = frozenset({
     'contracts', 'precontract', 'workday', 'kg_actual_dates', 'kg_answers',
     'kg_applicant_history', 'kg_applicant_profiles', 'kg_applications',

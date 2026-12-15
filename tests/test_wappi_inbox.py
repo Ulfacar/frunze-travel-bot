@@ -501,7 +501,7 @@ def test_same_second_reply_via_real_store_is_proof(sqlite_sm, alerts):
 
 
 @pytest.mark.parametrize("version", ["e6_sop_review_evidence_0043", "inbox_watch_0044", "crm_sales_0045",
-                                     "crm_sales_0046"])
+                                     "crm_sales_0046", "crm_sales_0047"])
 def test_crm_accepts_schema_before_and_after_inbox_migration(tmp_path, monkeypatch, version):
     """Выкат кода без миграции 0044 (тумблер OFF) не останавливает CRM."""
     from app import crm_main

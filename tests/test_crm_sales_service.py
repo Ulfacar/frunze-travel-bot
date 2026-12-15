@@ -243,6 +243,25 @@ async def scenario_needs_answers_tours_only(sm):
         await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"need_where": "Дубай"}})
 
 
+async def scenario_note_in_journal(sm):
+    """Заметка: текст в истории, поля не меняются; чужой менеджер не пишет; пустая и длинная — 422."""
+    a = await new(sm)
+    p = await ex(sm, MEDINA, "add_note", a["ft"], {"revision": 0, "text": "  звонила, просит Анталью  "})
+    c = await ex(sm, ADEMI, "claim", a["ft"], {"revision": p["revision"]})
+    with pytest.raises(S.NotFound):                     # взятую чужим — не видно и не дописать
+        await ex(sm, MEDINA, "add_note", a["ft"], {"revision": c["revision"], "text": "чужая"})
+    for bad in ("", "   ", 5, "x" * (S.NOTE_MAX + 1)):
+        with pytest.raises(S.Invalid):
+            await ex(sm, ADEMI, "add_note", a["ft"], {"revision": c["revision"], "text": bad})
+    n = await ex(sm, FOUNDER, "add_note", a["ft"], {"revision": c["revision"], "text": "<b>перезвонить</b>"})
+    assert n["fields"] == c["fields"] and n["stage"] == c["stage"]
+    async with sm() as s:
+        notes = [(j["actor"], j.get("note")) for j in await S.journal(s, ADEMI, a["ft"]) if j["command"] == "add_note"]
+    assert notes == [("medina", "звонила, просит Анталью"), ("daulet", "<b>перезвонить</b>")]
+    async with sm() as s:                               # у прочих событий ключа note нет
+        assert all("note" not in j for j in await S.journal(s, ADEMI, a["ft"]) if j["command"] != "add_note")
+
+
 async def scenario_foreign_request_hidden(sm):
     """Менеджер Б → 404 на карточке, журнале, командах и поиске заявки А; доска — 4 поля."""
     a = await new(sm, phone="+996555000301", fields={"name": "Секретная Айгуль"})
@@ -384,7 +403,8 @@ SCENARIOS = [
     scenario_claim_after_fifteen_minutes_not_marked, scenario_return_to_pool_restarts_fifteen_minutes,
     scenario_goal_needs_next_contact_then_next_stage, scenario_skip_is_explicit, scenario_closed_stages_409,
     scenario_one_active_per_product_and_refusal, scenario_idempotent_retry, scenario_stale_revision,
-    scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_foreign_request_hidden,
+    scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_note_in_journal,
+    scenario_foreign_request_hidden,
     scenario_retry_after_access_lost,
     scenario_roles_from_db_each_request, scenario_next_ft_manual,
     scenario_failure_between_change_and_event_rolls_back, scenario_old_request_does_not_block_sales,

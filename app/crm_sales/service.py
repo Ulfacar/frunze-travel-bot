@@ -194,7 +194,8 @@ async def journal(session: AsyncSession, actor: SalesActor, ft: str) -> list[dic
         raise NotFound("request")
     rows = (await session.scalars(select(SalesRequestEvent).where(
         SalesRequestEvent.request_id == sr.request_id).order_by(SalesRequestEvent.id))).all()
-    return [{"at": _iso(e.at), "actor": e.actor, "command": e.command} for e in rows]
+    return [{"at": _iso(e.at), "actor": e.actor, "command": e.command,
+             **({"note": e.note} if e.note is not None else {})} for e in rows]
 
 
 async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", who: str = "all",
@@ -237,7 +238,7 @@ async def board(session: AsyncSession, actor: SalesActor, *, product: str = "", 
 
 ADMIN_ONLY = {"return_to_pool", "assign"}          # set_next_ft — отдельная функция (заявки нет)
 COMMANDS = {"create", "claim", "move_stage", "toggle_check", "set_next_contact", "update_fields",
-            "refuse", "client_silent", "client_back", "touch_done", "touch_undo"} | ADMIN_ONLY
+            "refuse", "client_silent", "client_back", "touch_done", "touch_undo", "add_note"} | ADMIN_ONLY
 
 
 def payload_hash(command: str, ft: str | None, actor: str, payload: dict) -> str:
@@ -333,6 +334,7 @@ async def _execute(session, actor, command, command_id, ft, payload, digest, gat
     if stored is not None:
         return stored
     # (3) состояние и revision — только для новой команды
+    result = None
     if command == "create":
         sr, req, before = await _create(session, actor, payload)
     else:
@@ -341,12 +343,14 @@ async def _execute(session, actor, command, command_id, ft, payload, digest, gat
         if req.status == REFUSED or req.closed_at is not None:
             raise Conflict("closed")
         before = snapshot(sr, req)
-        await HANDLERS[command](session, actor, sr, req, payload)
+        result = await HANDLERS[command](session, actor, sr, req, payload)
         sr.revision = (sr.revision or 0) + 1
     after = snapshot(sr, req)
     # (4) событие в той же транзакции
+    note = result if command == "add_note" else None
     session.add(SalesRequestEvent(request_id=sr.request_id, actor=actor.login, command=command,
-                                  command_id=command_id, payload_hash=digest, before=before, after=after))
+                                  command_id=command_id, payload_hash=digest, note=note,
+                                  before=before, after=after))
     await session.flush()
     return after
 
@@ -625,7 +629,22 @@ async def _touch_undo(session, actor, sr, req, payload):
     sr.touches = touches
 
 
+NOTE_MAX = 2000
+
+
+async def _add_note(session, actor, sr, req, payload):
+    """Заметка в историю (screens.md §4.13): текст пишется в событие журнала, поля заявки не меняются.
+    Права как у полей: заявку в пуле может дополнить любой, кто её видит; взятую — владелец или руководитель."""
+    if sr.owner_login is not None:
+        _need_owner(actor, sr)
+    text_ = payload.get("text")
+    if not isinstance(text_, str) or not text_.strip() or len(text_.strip()) > NOTE_MAX:
+        raise Invalid("text")
+    return text_.strip()
+
+
 HANDLERS = {
+    "add_note": _add_note,
     "client_silent": _client_silent, "client_back": _client_back, "touch_done": _touch_done,
     "touch_undo": _touch_undo,
     "claim": _claim, "move_stage": _move_stage, "toggle_check": _toggle_check,

@@ -176,6 +176,8 @@ class SalesRequestEvent(DomainBase):
     command: Mapped[str] = mapped_column(String(32))
     command_id: Mapped[str] = mapped_column(String(64), unique=True)
     payload_hash: Mapped[str] = mapped_column(String(64))
+    # Текст заметки команды add_note (screens.md §4.13, миграция crm_sales_0047); у прочих команд None.
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     after: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

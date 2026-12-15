@@ -180,6 +180,7 @@ details.needs>summary::-webkit-details-marker{display:none}
 details.needs>summary::before{content:"▸ ";color:var(--mute)}
 details.needs[open]>summary::before{content:"▾ "}
 details.needs .grid2{margin-top:10px}
+.jn{margin:4px 0 2px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 details.needs .nt{font-size:15px;font-weight:600}
 details.needs .nc{font-size:13px;color:var(--mute);margin-left:6px}
 details.needs textarea{min-height:44px;height:44px}
@@ -230,7 +231,7 @@ const HOT = {"горячий":2,"тёплый":1,"холодный":0};
 const GENERIC = ["Первый ответ","Запрос","Предложение","Решение"];
 let META = null, CSRF = "", ME = null;
 let state = {tab: "board", dir: "", who: "all", q: "", office: "", view: localStorage.getItem("crm.view") || "cols",
-             board: [], today: null, staff: null, open: null, cardData: null, journal: [], drafts: {}, teamEdits: {}, needsOpen: {}};
+             board: [], today: null, staff: null, open: null, cardData: null, journal: [], drafts: {}, teamEdits: {}, needsOpen: {}, noteDraft: {}, notePending: {}};
 
 // ---------- сеть
 async function get(path, params) {
@@ -503,7 +504,7 @@ function closeCard() {
 }
 const JOURNAL = {create: "Заявка создана", claim: "Забрал(а) себе", move_stage: "Этап", toggle_check: "Чек-лист",
   set_next_contact: "Следующий контакт", update_fields: "Поля заявки", refuse: "Отказ", return_to_pool: "Возврат в пул",
-  assign: "Передана", client_silent: "Клиент замолчал", client_back: "Клиент вернулся", touch_done: "Касание выполнено", touch_undo: "Касание возвращено"};
+  assign: "Передана", client_silent: "Клиент замолчал", client_back: "Клиент вернулся", touch_done: "Касание выполнено", touch_undo: "Касание возвращено", add_note: "Заметка"};
 // Селектор, по которому элемент карточки находится заново после перерисовки (ревью Codex r3, P3).
 function focusKey(el) {
   if (!el || !el.closest || !el.closest("#card") || el.id === "card") return "";
@@ -566,7 +567,9 @@ function drawCard() {
   if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
     html += `<div class="blk"><h4>Руководитель</h4><div class="line"><select class="inp" id="assignto" style="width:auto"><option value="">Передать менеджеру…</option>${(state.staffList || []).filter(s => s.active && s.login !== r.owner).map(s => `<option value="${esc(s.login)}">${esc(s.login)}${s.office ? " · " + esc(s.office) : ""}</option>`).join("")}</select><button class="btn sm" type="button" id="assign">Передать</button>${pool ? "" : '<button class="btn sm" type="button" id="topool">Вернуть в пул</button>'}</div></div>`;
   }
-  html += `<div class="blk"><h4>История</h4>${state.journal.slice().reverse().map(j => `<div class="jr">${esc(when(j.at))} · ${esc(j.actor)} · ${esc(JOURNAL[j.command] || j.command)}</div>`).join("") || '<div class="jr">Пусто</div>'}</div>`;
+  // заметка (screens.md §4.13): та же очередь команд; текст не теряется при перерисовке — state.noteDraft
+  const canNote = !refused && (mine || pool);
+  html += `<div class="blk"><h4>История</h4>${canNote ? `<div class="line" style="margin-bottom:10px"><textarea class="inp" id="note" rows="2" maxlength="2000" placeholder="Заметка: что сказал клиент, о чём договорились" style="flex:1 1 240px;min-height:44px">${esc(state.noteDraft[r.ft] || "")}</textarea><button class="btn sm" type="button" id="addnote"${state.notePending[r.ft] ? " disabled" : ""}>Добавить</button></div>` : ""}${state.journal.slice().reverse().map(j => `<div class="jr">${esc(when(j.at))} · ${esc(j.actor)} · ${esc(JOURNAL[j.command] || j.command)}${j.note != null ? `<div class="jn">${esc(j.note)}</div>` : ""}</div>`).join("") || '<div class="jr">Пусто</div>'}</div>`;
   html += `</div><div class="foot"><span id="saved">Отметки и контакт сохраняются сразу</span>${!refused && (mine || pool) ? ((pool && ME.role === "manager") ? "" : '<button class="btn" type="button" id="refuse">Отказ</button>') + '<button class="btn pri" type="button" id="savefields">Сохранить карточку</button>' : ""}</div>`;
   // перерисовка открытой карточки не сбрасывает фокус: возвращаем его на тот же элемент по id
   const keep = focusKey(document.activeElement);
@@ -608,6 +611,8 @@ function dropSent(draft, sent) {
 }
 // Успех команды: снять из черновика отправленное (общий путь для обычного действия и «Повторить»).
 function afterOk(ft, name, body) {
+  // снимаем черновик заметки, только если в поле ровно отправленный текст
+  if (name === "add_note") { if ((state.noteDraft[ft] || "").trim() === body.text) delete state.noteDraft[ft]; return; }
   if (name !== "update_fields") return;
   // сервер подтвердил значения: кладём их в карточку до снятия черновика — иначе при сбое
   // перечитывания перерисовка вернула бы старые (ревью Codex r5, P2)
@@ -617,7 +622,7 @@ function afterOk(ft, name, body) {
 }
 async function runAct(ft, name, payload, okMsg) {
   // уже стоявшие в очереди действия не идут, пока результат прошлого неизвестен (ревью Codex r4, P2)
-  if (lost[ft]) { toast("Сначала повторите действие, на которое не пришёл ответ", true); return; }
+  if (lost[ft]) { if (name === "add_note") delete state.notePending[ft]; toast("Сначала повторите действие, на которое не пришёл ответ", true); return; }
   let full = payload || {};
   try {
     // чтение revision — внутри try: заявку забрали или нет связи → тост и обновление списка (ревью Codex r6)
@@ -634,6 +639,8 @@ async function runAct(ft, name, payload, okMsg) {
       if (confirm("Цель этапа не отмечена. Перейти на следующий этап всё равно?")) return runAct(ft, name, Object.assign({}, payload, {skip_confirmed: true}), okMsg);
     } else toast(errText(e), true);
   }
+  // заметка снова доступна после ответа; при неизвестном итоге карточку держит lost → «Повторить» тем же command_id
+  if (name === "add_note") delete state.notePending[ft];
   if (state.open === ft) await openCard(ft, {keepFocus: true});
   load();
 }
@@ -722,6 +729,15 @@ document.addEventListener("click", async e => {
   if (!state.cardData || !t.closest("#card")) return;
   if (t.id === "close") return closeCard();
   if (t.id === "retrylost") return retryLost(state.cardData.ft);
+  if (t.id === "addnote") {
+    const ft = state.cardData.ft, text = ($("#note").value || "").trim();
+    if (state.notePending[ft]) return;      // двойной клик не ставит вторую заметку (ревью Codex, P2)
+    if (!text) { toast("Напишите заметку", true); return; }
+    state.notePending[ft] = true; t.disabled = true;
+    const q = act("add_note", {text}, "Заметка добавлена");
+    if (!q) { delete state.notePending[ft]; t.disabled = false; }
+    return q;
+  }
   const mv = t.closest("[data-move]"); if (mv && !mv.disabled) return act("move_stage", {to: mv.dataset.move}, "Этап изменён");
   const q = t.closest("[data-q]"); if (q) return act("set_next_contact", {at: nextContactIso(q.dataset.q)}, "Сохранено");
   const un = t.closest("[data-undo]"); if (un) return act("touch_undo", {n: +un.dataset.undo}, "Касание возвращено");
@@ -791,6 +807,7 @@ document.addEventListener("click", async e => {   // «Команда»
 document.addEventListener("input", e => {
   const t = e.target;
   if (t.closest("#fields")) return rememberDraft(t);
+  if (t.id === "note" && state.cardData) { state.noteDraft[state.cardData.ft] = t.value; return; }
   const tr = t.closest("tr[data-login]");
   if (tr && t.dataset.k) { const d = state.teamEdits[tr.dataset.login] || (state.teamEdits[tr.dataset.login] = {});
     d[t.dataset.k] = t.type === "checkbox" ? t.checked : t.value; return; }

@@ -68,6 +68,29 @@ def test_offline_downgrade_refused(config, capsys):  # noqa: F811
         command.downgrade(config, f'{CURRENT}:{PREVIOUS}', sql=True)
 
 
+def test_0047_note_up_down_and_refuse_with_data(config):  # noqa: F811
+    """crm_sales_0047: колонка note добавляется и снимается; с записанной заметкой откат отказывает."""
+    command.upgrade(config, 'crm_sales_0047')
+    engine = create_engine(config.get_main_option('sqlalchemy.url'))
+    try:
+        cols = lambda conn: {c['name'] for c in inspect(conn).get_columns('sales_request_events')}  # noqa: E731
+        with engine.connect() as conn:
+            assert 'note' in cols(conn)
+        command.downgrade(config, 'crm_sales_0046')
+        with engine.connect() as conn:
+            assert 'note' not in cols(conn)
+        command.upgrade(config, 'crm_sales_0047')
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO sales_request_events (actor, command, command_id, payload_hash, note) "
+                              "VALUES ('ademi', 'add_note', 'n1', 'h', 'текст')"))
+        with pytest.raises(RuntimeError, match='preserve crm sales data'):
+            command.downgrade(config, 'crm_sales_0046')
+        with engine.connect() as conn:
+            assert 'note' in cols(conn)
+    finally:
+        engine.dispose()
+
+
 def test_0046_touches_up_down_and_refuse_with_data(config):  # noqa: F811
     """crm_sales_0046: колонка touches добавляется и снимается; с записанными касаниями откат отказывает."""
     command.upgrade(config, 'crm_sales_0046')
