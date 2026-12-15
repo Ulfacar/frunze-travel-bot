@@ -199,6 +199,7 @@ details.needs textarea[name="need_summary"]{height:96px}
  <nav aria-label="Разделы">
   <a href="#today">Сегодня</a><a href="#board">Заявки</a><a href="#care">Сопровождение</a><a href="#conv">Конверсия</a><a href="#money">Деньги</a><a href="#team">Команда</a>
  </nav>
+ <button class="btn" id="notifyon" type="button" hidden>Включить уведомления</button>
  <button class="btn pri" id="add" type="button">+ Заявка</button>
 </header>
 <div class="bar">
@@ -843,6 +844,75 @@ document.addEventListener("input", e => {
 document.addEventListener("toggle", e => {
   if (e.target.matches && e.target.matches("details.needs") && state.cardData) state.needsOpen[state.cardData.ft] = e.target.open;
 }, true);
+// ---------- уведомления (api.md §12; screens.md §11): новая заявка в пуле, контакт через 10 минут,
+// касания на сегодня. Пока страница открыта: веб-уведомление браузера, если разрешено, и тост на экране.
+// Без открытой страницы (push, Telegram) — следующим шагом. Контакты и касания — только свои.
+const NOTIFY_MS = 10 * 60e3, SHOWN_MS = 2 * 864e5, OPENED_AT = Date.now();
+let openedServer = null;     // момент открытия страницы по часам сервера (сдвиг часов браузера учтён)
+function showNotifyButton() {
+  $("#notifyon").hidden = !("Notification" in window) || Notification.permission !== "default";
+}
+$("#notifyon").addEventListener("click", async () => {
+  try { await Notification.requestPermission(); } catch (_) {}
+  showNotifyButton();
+});
+// Показанное не повторяется — ни после перезагрузки, ни в другой вкладке (ключ живёт 2 дня).
+// Чтение-проверка-запись идут под общей блокировкой вкладок (Web Locks), чтобы две вкладки не
+// показали одно и то же и не затёрли ключи друг друга (ревью Codex, P2).
+function takeNew(keys) {
+  const store = "crm.notified." + ME.login, now = Date.now();
+  let s = {}; try { s = JSON.parse(localStorage.getItem(store) || "{}") || {}; } catch (_) {}
+  Object.keys(s).forEach(k => { if (!(now - s[k] <= SHOWN_MS)) delete s[k]; });   // сначала срок, потом проверка
+  const fresh = keys.filter(k => !s[k]);
+  fresh.forEach(k => { s[k] = now; });
+  try { localStorage.setItem(store, JSON.stringify(s)); } catch (_) {}
+  return fresh;
+}
+const withTabsLock = fn => (navigator.locks && navigator.locks.request) ? navigator.locks.request("crm-notify", fn) : fn();
+function canDeliver() {
+  return !document.hidden || ("Notification" in window && Notification.permission === "granted");
+}
+async function watchEvents() {
+  // Скрытая вкладка без разрешения на уведомления событие не «съедает»: его покажет видимая
+  // (или эта же, когда станет видимой) — ревью Codex r2, P2.
+  if (!ME || !canDeliver()) return;
+  const sent = Date.now();
+  let t; try { t = await get("/today"); } catch (_) { return; }
+  const serverNow = new Date(t.now).getTime(), who = r => r.name || r.ft;
+  // Граница «после открытия» по часам сервера с верхней оценкой сдвига (now сервера − отправка):
+  // задержка ответа сдвигает границу только позже — уже бывшие при открытии заявки не сигналят (r2, P3).
+  if (openedServer === null) openedServer = OPENED_AT + (serverNow - sent);
+  if (!canDeliver()) return;
+  const events = [];
+  // пул: только появившиеся после открытия страницы (по времени сервера) и не созданные мной
+  t.pool.filter(r => r.created_by !== ME.login && new Date(r.pool_entered_at).getTime() > openedServer)
+    .forEach(r => events.push({key: "pool:" + r.ft + ":" + r.pool_entered_at, title: "Новая заявка " + r.ft,
+      body: who(r) + " — ответ в течение 15 минут", ft: r.ft}));
+  (t.upcoming || []).filter(r => r.owner === ME.login).forEach(r => {
+    const left = new Date(r.next_contact_at).getTime() - serverNow;
+    if (left >= 0 && left <= NOTIFY_MS) events.push({key: "contact:" + r.ft + ":" + r.next_contact_at,
+      title: "Контакт через " + Math.max(1, Math.ceil(left / 60e3)) + " мин", body: who(r), ft: r.ft});
+  });
+  t.touches.filter(r => r.owner === ME.login && new Date(r.due).getTime() <= serverNow)
+    .forEach(r => events.push({key: "touch:" + r.ft + ":" + r.n + ":" + r.due, title: "Касание: " + r.title, body: who(r), ft: r.ft}));
+  if (!events.length) return;
+  // Проверка доставки, фиксация ключей и показ — внутри одной блокировки: вкладка могла скрыться,
+  // пока ждала блокировку, и тогда событие нельзя помечать показанным (ревью Codex r3, P2).
+  await withTabsLock(async () => {
+    if (!canDeliver()) return;
+    const fresh = new Set(takeNew(events.map(e => e.key)));
+    const shown = events.filter(e => fresh.has(e.key));
+    if (!shown.length) return;
+    // один тост на опрос: несколько событий не перетирают друг друга
+    toast(shown.length === 1 ? shown[0].title + " · " + shown[0].body
+      : shown.length + " уведомления: " + shown.map(e => e.title + " (" + e.body + ")").join("; "));
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    shown.forEach(e => { try {
+      const n = new Notification(e.title, {body: e.body, tag: e.key});
+      n.onclick = () => { window.focus(); if (e.ft) openCard(e.ft); n.close(); };
+    } catch (_) {} });
+  });
+}
 window.addEventListener("hashchange", route);
 $("#view").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
 
@@ -857,6 +927,8 @@ $("#view").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed"
     route();
   } catch (e) { if (e.message !== "login") status("Нет доступа к разделу: " + errText(e), true); }
   setInterval(tick, 1000);
+  showNotifyButton(); watchEvents(); setInterval(watchEvents, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) watchEvents(); });
   // Фон обновляет только доску и «Сегодня»: в «Команде» идёт редактирование (ревью Codex 15.12, P2).
   setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && (state.tab === "board" || state.tab === "today")) load(); }, 20000);
 })();

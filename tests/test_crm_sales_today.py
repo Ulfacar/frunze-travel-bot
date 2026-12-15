@@ -74,6 +74,22 @@ async def scenario_contacts_today_overdue_and_bishkek_day(sm):
     assert t["date"] == "2026-12-16" and tomorrow["ft"] in [x["ft"] for x in t["contacts"]]
 
 
+async def scenario_upcoming_crosses_midnight_and_pool_creator(sm):
+    """Для уведомлений: «скоро» — контакты в ближайшие 15 минут, через полночь тоже; у пула — кто создал."""
+    soon = await _claimed(sm, ADEMI, "+996555100031")
+    far = await _claimed(sm, ADEMI, "+996555100032")
+    await _set(sm, soon["ft"], next_contact_at=NOON + timedelta(hours=12, minutes=5))    # 00:05 завтра
+    await _set(sm, far["ft"], next_contact_at=NOON + timedelta(hours=12, minutes=20))    # 00:20
+    pool = await new(sm, MEDINA, phone="+996555100033")
+    t = await _today(sm, ADEMI, now=NOON + timedelta(hours=11, minutes=55))              # 23:55
+    assert [x["ft"] for x in t["upcoming"]] == [soon["ft"]]
+    assert soon["ft"] not in [x["ft"] for x in t["contacts"]]                          # «сегодня» — до полуночи
+    assert t["now"].startswith("2026-12-15T17:55")
+    assert [(x["ft"], x["created_by"]) for x in t["pool"]] == [(pool["ft"], "medina")]
+    passed = await _today(sm, ADEMI, now=NOON + timedelta(hours=12, minutes=6))         # контакт прошёл
+    assert soon["ft"] not in [x["ft"] for x in passed["upcoming"]]
+
+
 async def scenario_no_next_contact(sm):
     """§2.5: заявки в работе без времени следующего контакта; пул сюда не попадает."""
     a = await _claimed(sm, ADEMI, "+996555100021")
@@ -272,7 +288,8 @@ async def scenario_touch_without_done_key_commands_work(sm):
     assert u["touches"][0]["done"] is None
 
 
-SCENARIOS = [scenario_all_touches_done_still_silent, scenario_morning_contact_counts_today,
+SCENARIOS = [scenario_upcoming_crosses_midnight_and_pool_creator,
+             scenario_all_touches_done_still_silent, scenario_morning_contact_counts_today,
              scenario_touch_without_done_key_commands_work,
              scenario_return_to_pool_drops_touches, scenario_silent_retry_same_command_id,
              scenario_malformed_touch_skipped, scenario_contact_with_bishkek_offset,

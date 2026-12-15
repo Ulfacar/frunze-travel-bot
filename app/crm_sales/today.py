@@ -76,6 +76,9 @@ def _row(sr: SalesRequest, **extra) -> dict:
             **extra}
 
 
+UPCOMING = timedelta(minutes=15)
+
+
 async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
                 now: datetime | None = None) -> dict:
     now = S._aware(now) or S._now()
@@ -90,19 +93,22 @@ async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
         stmt = stmt.where(or_(SalesRequest.owner_login.is_(None), SalesRequest.owner_login == actor.login))
     rows = (await session.execute(stmt.order_by(SalesRequest.request_id))).all()
 
-    pool, contacts, no_contact, touches, birthdays = [], [], [], [], []
+    pool, contacts, no_contact, touches, birthdays, upcoming = [], [], [], [], [], []
     greeted: set[int] = set()
     for sr, contact_id in rows:
         if sr.owner_login is None:
             entered = S._aware(sr.pool_entered_at) or now
             waited = max(0, int((now - entered).total_seconds() // 60))
             pool.append(_row(sr, pool_entered_at=S._iso(entered), waiting_minutes=waited,
-                             late=now - entered > S.POOL_ANSWER))
+                             late=now - entered > S.POOL_ANSWER, created_by=sr.created_by or ""))
             continue
         # Фильтр офиса относится к заявкам в работе; у заявки в пуле офиса ещё нет.
         if office and sr.owner_office != office:
             continue
         nxt = S._aware(sr.next_contact_at)
+        # «Скоро»: для уведомления за 10 минут — через границу суток тоже (контакт в 00:05 виден в 23:55)
+        if nxt is not None and now <= nxt < now + UPCOMING:
+            upcoming.append(_row(sr, next_contact_at=S._iso(nxt)))
         if nxt is None:
             no_contact.append(_row(sr, stage_entered_at=S._iso(sr.stage_entered_at)))
         elif nxt < day_end:
@@ -128,8 +134,9 @@ async def today(session: AsyncSession, actor: S.SalesActor, *, office: str = "",
     contacts.sort(key=lambda x: (_t(x["next_contact_at"]), x["ft"]))
     touches.sort(key=lambda x: (_t(x["due"]), x["ft"], x["n"]))
     no_contact.sort(key=lambda x: (_t(x["stage_entered_at"]), x["ft"]))
+    upcoming.sort(key=lambda x: (_t(x["next_contact_at"]), x["ft"]))
     return {
-        "date": day.isoformat(),
+        "date": day.isoformat(), "now": S._iso(now), "upcoming": upcoming,
         "tiles": {"pool": len(pool), "pool_late": any(x["late"] for x in pool),
                   # «на сегодня» — весь бишкекский день (утренний просроченный тоже); «просрочено» —
                   # всё раньше «сейчас», включая прошлые дни. Ревью Codex 15.12, P2.
