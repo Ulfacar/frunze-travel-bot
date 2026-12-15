@@ -111,7 +111,7 @@ async def sales_meta(request: Request):
                                   "closed": s.closed, "goal_needs_next_contact": s.goal_needs_next_contact}
                                  for s in FN.FUNNELS[p]],
                       "fields": [{"key": f.key, "title": f.title, "kind": f.kind, "max_len": f.max_len,
-                                  "group": f.group}
+                                  "group": f.group, "options": list(f.options)}
                                  for f in F.schema(p)]}
                      for p in FN.PRODUCTS],
         "sources": list(FN.SOURCES), "hotness": list(FN.HOTNESS),

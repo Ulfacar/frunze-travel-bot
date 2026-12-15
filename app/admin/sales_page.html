@@ -180,6 +180,11 @@ details.needs>summary::-webkit-details-marker{display:none}
 details.needs>summary::before{content:"▸ ";color:var(--mute)}
 details.needs[open]>summary::before{content:"▾ "}
 details.needs .grid2{margin-top:10px}
+#fields h4.sub{margin:16px 0 8px}
+fieldset.multi{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 16px}
+fieldset.multi legend{font-size:12px;color:var(--mute);margin-bottom:6px;padding:0;width:100%}
+fieldset.multi label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink);margin:0}
+fieldset.multi input{width:18px;min-height:18px;height:18px;padding:0}
 .jn{margin:4px 0 2px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 details.needs .nt{font-size:15px;font-weight:600}
 details.needs .nc{font-size:13px;color:var(--mute);margin-left:6px}
@@ -553,15 +558,19 @@ function drawCard() {
   // поля заявки (блок 9)
   const draft = state.drafts[r.ft] || {};
   // одна форма на блоки «Заявка» и «Выявление потребностей» (туры): одно «Сохранить карточку», один черновик
-  const main = p.fields.filter(fd => !fd.group), needs = p.fields.filter(fd => fd.group === "needs");
+  const main = p.fields.filter(fd => !fd.group), needs = p.fields.filter(fd => fd.group === "needs"),
+    details = p.fields.filter(fd => fd.group === "tour");
   const fieldHtml = fd => {
     const v = fd.key in draft ? draft[fd.key] : f[fd.key], dis = (refused || (!mine && !pool)) ? " disabled" : "";
     if (fd.kind === "bool") return `<div class="f cb"><label><input type="checkbox" name="${esc(fd.key)}"${v ? " checked" : ""}${dis}> ${esc(fd.title)}</label></div>`;
+    if (fd.kind === "select") return `<div class="f"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><select id="fd-${esc(fd.key)}" name="${esc(fd.key)}"${dis}><option value="">—</option>${fd.options.map(o => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+    if (fd.kind === "multi") { const on = Array.isArray(v) ? v : [];
+      return `<fieldset class="f w multi"><legend>${esc(fd.title)}</legend>${fd.options.map(o => `<label><input type="checkbox" name="${esc(fd.key)}" value="${esc(o)}"${on.includes(o) ? " checked" : ""}${dis}> ${esc(o)}</label>`).join("")}</fieldset>`; }
     if (fd.kind === "longtext") return `<div class="f w"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><textarea id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}"${dis}>${esc(v || "")}</textarea></div>`;
     return `<div class="f"><label for="fd-${esc(fd.key)}">${esc(fd.title)}</label><input id="fd-${esc(fd.key)}" name="${esc(fd.key)}" maxlength="${fd.max_len}" value="${esc(v || "")}"${dis}></div>`;
   };
   const answered = needs.filter(fd => fd.key !== "need_summary" && (draft[fd.key] ?? f[fd.key])).length;
-  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${needs.length
+  html += `<div class="blk"><h4>Заявка${Object.keys(draft).length ? ' <span class="flag yel" style="display:inline">· есть несохранённые изменения</span>' : ""}</h4><form id="fields" data-ft="${esc(r.ft)}"><div class="grid2">${main.map(fieldHtml).join("")}</div>${details.length ? `<h4 class="sub">Тур</h4><div class="grid2">${details.map(fieldHtml).join("")}</div>` : ""}${needs.length
     ? `<details class="needs"${(state.needsOpen[r.ft] ?? answered > 0) ? " open" : ""}><summary><span class="nt">Выявление потребностей</span> <span class="nc">ответов ${answered} из ${needs.length - 1}</span></summary><div class="grid2">${needs.map(fieldHtml).join("")}</div></details>` : ""}</form></div>`;
   if (refused) html += `<div class="blk"><h4>Отказ</h4><div>${esc(r.refusal_reason)}</div></div>`;
   if ((ME.role === "admin" || ME.role === "founder") && !refused) {   // сервер: ADMIN_ONLY разрешены actor.full
@@ -607,7 +616,8 @@ const lost = {};
 // Снять из черновика только то, что ушло на сервер: дописанное во время сохранения остаётся.
 function dropSent(draft, sent) {
   if (!draft) return;
-  Object.keys(sent).forEach(k => { const v = draft[k]; if (k in draft && (typeof v === "boolean" ? v : String(v).trim()) === sent[k]) delete draft[k]; });
+  Object.keys(sent).forEach(k => { const v = draft[k];
+    if (k in draft && same(typeof v === "string" ? v.trim() : v, sent[k])) delete draft[k]; });
 }
 // Успех команды: снять из черновика отправленное (общий путь для обычного действия и «Повторить»).
 function afterOk(ft, name, body) {
@@ -646,10 +656,20 @@ async function runAct(ft, name, payload, okMsg) {
 }
 // Черновик полей карточки копится при вводе и переживает перерисовку после других действий
 // (ревью Codex 15.12, P2); снимается только успешным «Сохранить карточку».
+// Значение поля формы по его виду; multi — список отмеченных в порядке справочника.
+function formVal(form, fd, raw) {
+  if (fd.kind === "multi") return [...form.querySelectorAll(`input[name="${CSS.escape(fd.key)}"]:checked`)].map(x => x.value);
+  const el = form.elements[fd.key]; if (!el) return undefined;
+  if (fd.kind === "bool") return el.checked;
+  return raw ? el.value : el.value.trim();
+}
+const EMPTY = fd => fd.kind === "bool" ? false : fd.kind === "multi" ? [] : "";
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function rememberDraft(el) {
-  const form = el.closest("#fields"); if (!form) return;
+  const form = el.closest("#fields"); if (!form || !state.cardData) return;
+  const fd = product(state.cardData.product).fields.find(x => x.key === el.name); if (!fd) return;
   const ft = form.dataset.ft, d = state.drafts[ft] || (state.drafts[ft] = {});
-  d[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  d[fd.key] = formVal(form, fd, true);
 }
 function nextContactIso(kind) {
   const now = new Date(), today = dayKey(now), tmr = dayKey(new Date(now.getTime() + 864e5));
@@ -749,9 +769,8 @@ document.addEventListener("click", async e => {
   if (t.id === "savefields") {
     const form = $("#fields"), cur = state.cardData.fields || {}, out = {};
     product(state.cardData.product).fields.forEach(fd => {
-      const el = form.elements[fd.key]; if (!el) return;
-      const v = fd.kind === "bool" ? el.checked : el.value.trim();
-      if ((cur[fd.key] ?? (fd.kind === "bool" ? false : "")) !== v) out[fd.key] = v;
+      const v = formVal(form, fd); if (v === undefined) return;
+      if (!same(cur[fd.key] ?? EMPTY(fd), v)) out[fd.key] = v;
     });
     if (!Object.keys(out).length) { toast("Изменений нет"); return; }
     return act("update_fields", {fields: out}, "Сохранено");

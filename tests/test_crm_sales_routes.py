@@ -259,3 +259,5 @@ def test_meta_marks_needs_group_for_tours_only(team):
     needs = [f for f in products["tour"]["fields"] if f["group"] == "needs"]
     assert len(needs) == 11 and needs[-1]["key"] == "need_summary"
     assert all(f["group"] == "" for k in ("tickets", "insurance") for f in products[k]["fields"])
+    meal = next(f for f in products["tour"]["fields"] if f["key"] == "meal")
+    assert meal["kind"] == "select" and meal["options"] == ["RO", "BB", "HB", "FB", "AI", "UAI"]

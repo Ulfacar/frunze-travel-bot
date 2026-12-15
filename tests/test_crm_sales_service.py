@@ -243,6 +243,26 @@ async def scenario_needs_answers_tours_only(sm):
         await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"need_where": "Дубай"}})
 
 
+async def scenario_tour_details_select_and_multi(sm):
+    """Детали тура: питание — одно из справочника, «что входит» — список из справочника без повторов."""
+    a = await new(sm)
+    c = await ex(sm, ADEMI, "claim", a["ft"], {"revision": 0})
+    ok = await ex(sm, ADEMI, "update_fields", a["ft"], {"revision": c["revision"], "fields": {
+        "meal": "AI", "includes": ["Трансфер", "Перелёт", "Трансфер"], "nonrefundable": True,
+        "nonrefundable_reason": "Высокий сезон", "room_type": "Standard"}})
+    assert ok["fields"]["includes"] == ["Перелёт", "Трансфер"] and ok["fields"]["meal"] == "AI"
+    for bad in ({"meal": "ALL"}, {"meal": 1}, {"includes": "Перелёт"}, {"includes": ["Шопинг"]},
+                {"includes": [1]}, {"nonrefundable_reason": "Просто так"}):
+        with pytest.raises(S.Invalid):
+            await ex(sm, ADEMI, "update_fields", a["ft"], {"revision": ok["revision"], "fields": bad})
+    cleared = await ex(sm, ADEMI, "update_fields", a["ft"], {"revision": ok["revision"],
+                                                             "fields": {"meal": "", "includes": []}})
+    assert cleared["fields"]["meal"] == "" and cleared["fields"]["includes"] == []
+    t = await new(sm, product="tickets", phone="+996555000902")
+    with pytest.raises(S.Invalid):     # у билетов деталей тура нет
+        await ex(sm, ADEMI, "update_fields", t["ft"], {"revision": 0, "fields": {"meal": "AI"}})
+
+
 async def scenario_note_in_journal(sm):
     """Заметка: текст в истории, поля не меняются; чужой менеджер не пишет; пустая и длинная — 422."""
     a = await new(sm)
@@ -404,6 +424,7 @@ SCENARIOS = [
     scenario_goal_needs_next_contact_then_next_stage, scenario_skip_is_explicit, scenario_closed_stages_409,
     scenario_one_active_per_product_and_refusal, scenario_idempotent_retry, scenario_stale_revision,
     scenario_fields_whitelist, scenario_needs_answers_tours_only, scenario_note_in_journal,
+    scenario_tour_details_select_and_multi,
     scenario_foreign_request_hidden,
     scenario_retry_after_access_lost,
     scenario_roles_from_db_each_request, scenario_next_ft_manual,

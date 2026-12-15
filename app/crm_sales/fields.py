@@ -15,9 +15,10 @@ FIELDS_VERSION = 1
 class Field:
     key: str
     title: str
-    kind: str = "text"      # text | longtext | bool
+    kind: str = "text"      # text | longtext | bool | select (одно из options) | multi (список из options)
     max_len: int = 200
-    group: str = ""         # "" — блок «Заявка»; "needs" — «Выявление потребностей» (только туры)
+    group: str = ""         # "" — блок «Заявка»; "needs" — «Выявление потребностей»; "tour" — детали тура
+    options: tuple[str, ...] = ()
 
 
 COMMON: tuple[Field, ...] = (
@@ -48,11 +49,24 @@ NEEDS: tuple[Field, ...] = tuple(Field(k, t, "longtext", 500, group="needs") for
     ("need_else", "Что ещё важно?"),
 )) + (Field("need_summary", "Резюме", "longtext", 2000, group="needs"),)
 
+# Детали тура (api.md §5, «Поля тура»). Туроператор и номер брони — в «Финансах сделки» (шаг «деньги»),
+# туристы с паспортами — отдельным куском (хранение и срок удаления паспортов).
+TOUR_DETAILS: tuple[Field, ...] = (
+    Field("room_type", "Тип номера", max_len=120, group="tour"),
+    Field("meal", "Питание", "select", group="tour", options=("RO", "BB", "HB", "FB", "AI", "UAI")),
+    Field("flight", "Перелёт (маршрут)", max_len=200, group="tour"),
+    Field("includes", "Что входит", "multi", group="tour",
+          options=("Перелёт", "Трансфер", "Проживание", "Питание", "Медстраховка", "Виза", "Экскурсии")),
+    Field("nonrefundable", "Невозвратный тур", "bool", group="tour"),
+    Field("nonrefundable_reason", "Причина невозвратности", "select", group="tour",
+          options=("Высокий сезон", "Раннее бронирование", "Невозвратный тариф", "Групповой тур")),
+)
+
 BY_PRODUCT: dict[str, tuple[Field, ...]] = {
     "tour": COMMON + (
         Field("selection_url", "Ссылка на подборку", max_len=500),
         Field("hotel", "Выбранный отель", max_len=200),
-    ) + NEEDS,
+    ) + TOUR_DETAILS + NEEDS,
     "tickets": COMMON + (
         Field("origin", "Откуда", max_len=120),
         Field("route", "Маршрут", max_len=200),
@@ -95,6 +109,20 @@ def clean(product: str, values: dict) -> dict:
             if not isinstance(value, bool):
                 raise FieldsError(f"field {key!r} must be boolean")
             out[key] = value
+            continue
+        if f.kind == "select":
+            if value is None:
+                value = ""
+            if not isinstance(value, str) or (value and value not in f.options):
+                raise FieldsError(f"field {key!r} must be one of the options")
+            out[key] = value
+            continue
+        if f.kind == "multi":
+            if value is None:
+                value = []
+            if not isinstance(value, list) or any(not isinstance(v, str) or v not in f.options for v in value):
+                raise FieldsError(f"field {key!r} must be a list of options")
+            out[key] = [o for o in f.options if o in value]      # без повторов, в порядке справочника
             continue
         if value is None:
             value = ""
