@@ -361,6 +361,15 @@ ssh frunze 'docker exec frunze-travel-app-1 python -c "import asyncio; from app.
 
 ## 8. Состояние на 24.11.2026
 
+> **Обновление 15.12.2026 (актуальное — читать первым):** прод на `d79391c`, миграции на проде до
+> `crm_sales_0047` (бэкап до выката `/root/backups/predeploy-crm-20261215-062423.dump`). Новая CRM продаж
+> (`app/crm_sales/`, раздел `/admin/sales`): тумблер `crm_sales_enabled` ВКЛ с 15.12, сотрудников раздела
+> добавляет админ во вкладке «Команда». Коммиты после выката (уведомления, «Удалить заявку» + миграция
+> `crm_sales_0048`) — см. верх `ai/STATE.md`. Спека CRM и ответы владельца — только на сервере
+> `/root/frunze-ci/crm2-spec/` (репо публичное). **Новому человеку:** на сервере `/root/START-HERE/README.md` —
+> вход в проект, серверные пути (CI, стенд, Codex), заметки прошлого агента. Тяжёлое — только на VPS.
+> 11.12 решено отказаться от Bitrix24: CRM будет наша.
+
 > **Обновление 30.11.2026:** прод на `1bdd2b3`. С 28.11 ВКЛ тумблеры Гриши (`auto_stage_on_manager_reply`, `panel_reports`, `manager_sees_direction_cases`, `manager_can_take_colleague_dialog`, `reassign_moves_tasks`) и автозакрытие задач по ответу. Помощник «Спросить» (`app/assistant/`, только чтение) ВКЛ только у medina — пилот считать с 30.11 по `audit_log action=assistant_ask`. Wappi оплачен до 30.11, туровые профили ждут QR. Кросс-вендорного ревью помощника нет (Codex: нужен `codex logout && codex login`). Подробно — верх `ai/STATE.md`.
 >
 > **Обновление 27.11.2026 (вечер):** прод на `4fda30b` — поля визы видны в новом чате, учётки daulet/marsel заведены, инструкция онбординга `docs/onboarding/`. Ниже — запись утра.
